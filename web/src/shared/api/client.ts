@@ -591,3 +591,14 @@ export async function fetchPayslipPdf(id: string, token?: string): Promise<{ blo
 export async function deletePayslip(id: string, token?: string) {
   return del<{ removed: boolean }>(`${prefix(false)}/payslips/${encodeURIComponent(id)}`, token);
 }
+
+/** What the owner put into crypto and stocks, in dollars (owner only; the Money tab edits it). */
+export type Investments = { kaspa_usd: number | null; fxcn_usd: number | null };
+
+export async function fetchInvestments(token?: string) {
+  return get<Investments>(`${prefix(false)}/investments`, token);
+}
+
+export async function saveInvestments(patch: Partial<Investments>, token?: string) {
+  return put<Investments>(`${prefix(false)}/investments`, patch, token);
+}

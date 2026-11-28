@@ -48,8 +48,28 @@
         </li>
       </ul>
 
+      <button v-if="canEditInvested" type="button" class="sv-invested" @click="openInvested">
+        <span class="sv-invested__text">
+          <strong>{{ t("Put in") }}</strong>
+          <span>{{ investedSummary }}</span>
+        </span>
+        <span class="sv-invested__edit">{{ t("Edit") }}</span>
+      </button>
+
       <InfoTip label="What this is" :text="t('Funds are the sum of contributions from the payslips on file, not the account balance: returns, fees and money saved before the first payslip are not included. Crypto and stocks are valued at today\'s price and dollar rate. The change since 1 January is the price change, not your own return; the all-time change compares the value with the amount put in. The price change in shekels assumes the same amount of crypto and FXCN since 1 January and uses the dollar rate of that day.')" />
     </template>
+
+    <BottomSheet :open="investedOpen" :title="t('Put in')" @close="investedOpen = false">
+      <p class="sv-invested__note">{{ t("What you put into crypto and stocks, in dollars. It sets the all-time change. Change it when you add money.") }}</p>
+      <SheetAmountInput v-model="draftKas" label="Kaspa" currency="$" />
+      <SheetAmountInput v-model="draftFxcn" label="FXCN" currency="$" />
+      <p v-if="investedError" class="sv-invested__error">{{ investedError }}</p>
+      <template #footer>
+        <button type="button" class="btn btn-primary" :disabled="investedSaving" @click="saveInvested">
+          {{ investedSaving ? t("Saving…") : t("Save") }}
+        </button>
+      </template>
+    </BottomSheet>
   </section>
 </template>
 
@@ -59,6 +79,9 @@ import { useAuthStore } from "@/shared/stores/auth";
 import { storeToRefs } from "pinia";
 import { dateTag, t } from "@/shared/i18n";
 import AppLoader from "@/shared/components/AppLoader.vue";
+import BottomSheet from "@/shared/components/BottomSheet.vue";
+import SheetAmountInput from "@/shared/components/SheetAmountInput.vue";
+import { fetchInvestments, saveInvestments, type Investments } from "@/shared/api/client";
 import InfoTip from "@/shared/components/InfoTip.vue";
 import MoneyIcon from "@/features/money/MoneyIcon.vue";
 import kaspaLogo from "@/assets/kaspa.png";
@@ -97,6 +120,47 @@ watch(
 
 /** A quote that failed earlier (a sleeping server) is asked for again before the card shows its total. */
 const auth = useAuthStore();
+
+// ── What the owner put in (dollars): shown and edited here, so nobody has to change it by hand ──
+const canEditInvested = computed(() => !auth.isDemo && auth.canEditBudget);
+const invested = ref<Investments | null>(null);
+const investedOpen = ref(false);
+const investedSaving = ref(false);
+const investedError = ref("");
+const draftKas = ref(0);
+const draftFxcn = ref(0);
+const usd0 = (n: number | null | undefined) => (n ? formatUsd(n, 0) : "—");
+const investedSummary = computed(() => `Kaspa ${usd0(invested.value?.kaspa_usd)} · FXCN ${usd0(invested.value?.fxcn_usd)}`);
+
+async function loadInvested() {
+  if (!canEditInvested.value) return;
+  try {
+    invested.value = await fetchInvestments(auth.token || undefined);
+  } catch {
+    /* the row just stays empty */
+  }
+}
+function openInvested() {
+  draftKas.value = invested.value?.kaspa_usd ?? 0;
+  draftFxcn.value = invested.value?.fxcn_usd ?? 0;
+  investedError.value = "";
+  investedOpen.value = true;
+}
+async function saveInvested() {
+  investedSaving.value = true;
+  investedError.value = "";
+  try {
+    // 0 or empty removes the amount.
+    invested.value = await saveInvestments({ kaspa_usd: draftKas.value > 0 ? draftKas.value : null, fxcn_usd: draftFxcn.value > 0 ? draftFxcn.value : null }, auth.token || undefined);
+    investedOpen.value = false;
+    void portfolio.refresh(false, auth.token || undefined, true); // the all-time change is recalculated from the new amounts
+  } catch (e) {
+    investedError.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    investedSaving.value = false;
+  }
+}
+onMounted(() => void loadInvested());
 const retrying = ref(false);
 onMounted(async () => {
   if (!quotesReady.value || (kaspaQuote.value && fxcnQuote.value && marketSnapshot.value)) return;
@@ -378,5 +442,53 @@ const card = computed(() => {
 .sv-pct {
   font-variant-numeric: tabular-nums;
   color: var(--text-faint);
+}
+.sv-invested {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 56px;
+  padding: 0.6rem 1rem;
+  border: 0;
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sv-invested__text {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.sv-invested__text span {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sv-invested__edit {
+  flex: none;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+
+.sv-invested__note {
+  margin: 0 0 0.9rem;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.sv-invested__error {
+  margin: 0.4rem 0 0;
+  color: var(--danger);
+  font-size: 0.85rem;
 }
 </style>

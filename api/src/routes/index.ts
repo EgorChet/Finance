@@ -45,8 +45,7 @@ import {
   readStatements,
   writeReviewProgress,
   writeRules,
-  writeStatements,
-} from "../storage/index.js";
+  writeStatements, readInvestments, writeInvestments } from "../storage/index.js";
 import {
   addExclusion,
   listExclusions,
@@ -67,7 +66,8 @@ import {
 import { loadLivingBudgetData, loadLivingBudgetSegments, saveLivingBudget, validateLivingBudget, effectiveLivingBudget, setMonthEstimate, normalizeEstimates } from "../services/livingBudget.js";
 import { ensureAuxCachesFresh } from "../middleware/auxCache.js";
 import { getKaspaQuote } from "../services/kaspaPrice.js";
-import { withAllTime } from "../services/investment.js";
+import { mergeInvestments, withAllTime } from "../services/investment.js";
+import { ownerOnly } from "./payslips.js";
 import { getFxcnQuote } from "../services/fxcnQuote.js";
 import { getMarketSnapshot } from "../services/marketSnapshot.js";
 import type { FixedCharge, LivingBudgetMonthTopup, LivingBudgetSegment, MerchantRules } from "../types.js";
@@ -116,6 +116,19 @@ router.get("/config", (_req, res) => {
     analyzer_wake_from_browser: analyzerUsesPublicUrl(),
   });
 });
+
+/** What the owner put into crypto and stocks, in dollars: read and edited on the Money tab (owner only). */
+router.get("/investments", ownerOnly, async (_req, res) => {
+  const { kaspa_usd, fxcn_usd } = await readInvestments();
+  res.json({ kaspa_usd: kaspa_usd ?? null, fxcn_usd: fxcn_usd ?? null });
+});
+
+router.put("/investments", ownerOnly, async (req, res) => {
+  const next = mergeInvestments(await readInvestments(), req.body);
+  await writeInvestments(next);
+  res.json({ kaspa_usd: next.kaspa_usd ?? null, fxcn_usd: next.fxcn_usd ?? null });
+});
+
 
 router.get("/kaspa", async (req, res) => {
   try {

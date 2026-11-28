@@ -204,6 +204,8 @@ export const RU: Record<string, string> = {
   "Sync .xlsx files": "Синхронизировать .xlsx",
   "Sign out": "Выйти",
   "Markets": "Рынки",
+  "What you put into crypto and stocks, in dollars. It sets the all-time change. Change it when you add money.": "Сколько вы вложили в крипту и акции, в долларах. От этого считается изменение «с начала». Меняйте, когда докладываете деньги.",
+  "Put in": "Вложено",
   "Peach": "Персик",
   "Powder": "Пудра",
   "Tiffany": "Тиффани",
