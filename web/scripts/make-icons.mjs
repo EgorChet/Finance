@@ -13,12 +13,12 @@ const svg = (rx, bg = "#FFCF3F", fg = "#111114") => `<svg xmlns="http://www.w3.o
 writeFileSync(new URL("../public/favicon.svg", import.meta.url), svg(20));
 
 const browser = await chromium.launch();
-// The -v3 names are what index.html and the manifest link to: iOS keeps a home-screen icon per URL, so a new
+// The -v4 names are what index.html and the manifest link to: iOS keeps a home-screen icon per URL, so a new
 // picture needs a new name. The old names stay for pages and installs that still point at them.
-for (const [file, size] of [["apple-touch-icon.png", 180], ["icon-512.png", 512], ["apple-touch-icon-v3.png", 180], ["icon-512-v3.png", 512]]) {
+for (const [file, size] of [["apple-touch-icon.png", 180], ["icon-512.png", 512], ["apple-touch-icon-v4.png", 180], ["icon-512-v4.png", 512]]) {
   const page = await browser.newPage({ viewport: { width: size, height: size } });
-  // iOS rounds the corners itself, so the PNGs are full-bleed squares (yellow background, ink Ч).
-  await page.setContent(`<body style="margin:0">${svg(0, "#FFCF3F", "#111114").replace("<svg ", `<svg width="${size}" height="${size}" `)}</body>`);
+  // iOS rounds the corners itself, so the PNGs are full-bleed squares (ink background, yellow Ч).
+  await page.setContent(`<body style="margin:0">${svg(0, "#111114", "#FFCF3F").replace("<svg ", `<svg width="${size}" height="${size}" `)}</body>`);
   await page.screenshot({ path: new URL(`../public/${file}`, import.meta.url).pathname });
   await page.close();
 }
