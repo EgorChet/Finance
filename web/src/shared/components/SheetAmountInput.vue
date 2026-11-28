@@ -2,7 +2,7 @@
   <label class="sheet-field">
     <span class="sheet-field__label">{{ t(label) }}</span>
     <span class="sheet-amount">
-      <span class="sheet-amount__currency" aria-hidden="true">₪</span>
+      <span class="sheet-amount__currency" aria-hidden="true">{{ currency }}</span>
       <input
         class="sheet-amount__input"
         type="text"
@@ -31,8 +31,10 @@ const props = withDefaults(
     hint?: string;
     placeholder?: string;
     disabled?: boolean;
+    /** Symbol before the amount; shekels unless told otherwise. */
+    currency?: string;
   }>(),
-  { hint: "", placeholder: "0", disabled: false },
+  { hint: "", placeholder: "0", disabled: false, currency: "₪" },
 );
 
 const model = defineModel<number>({ required: true });

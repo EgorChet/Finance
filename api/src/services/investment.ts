@@ -36,3 +36,22 @@ export async function withAllTime<T extends object>(
     return quote; // the quote must never fail because of the amounts
   }
 }
+
+/**
+ * Applies a patch from the owner to the stored amounts. A positive number sets the amount (two decimals),
+ * null removes it, anything else is ignored; unknown keys never get in.
+ */
+export function mergeInvestments(current: InvestmentsData, patch: unknown): InvestmentsData {
+  const next: InvestmentsData = { ...current };
+  const body = (patch && typeof patch === "object" ? patch : {}) as Record<string, unknown>;
+  for (const key of ["kaspa_usd", "fxcn_usd"] as const) {
+    if (!(key in body)) continue;
+    const value = body[key];
+    if (value === null) delete next[key];
+    else {
+      const amount = positiveAmount(value);
+      if (amount != null) next[key] = Math.round(amount * 100) / 100;
+    }
+  }
+  return next;
+}
