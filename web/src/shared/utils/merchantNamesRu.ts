@@ -70,7 +70,7 @@ export const RU_MERCHANT_NAMES: Record<string, string> = {
   "Card fee": "Плата за карту",
   // Local places
   "Dani Bakery": "Пекарня Дани",
-  "Super Agamim": "Супермаркет Агамим",
+  "Telem Market": "Телем Маркет",
   "Agamim Sweets": "Сладости Агамим",
   "Ronen Meats": "Мясная лавка Ронен",
   "Ginger Health Food": "Джинджер (здоровое питание)",
