@@ -35,6 +35,7 @@
     <SpendingPeriodPanel
       v-else-if="overviewPeriod && periodAnalysis"
       :analysis="periodAnalysis"
+      :transactions="paceReport?.transactions ?? []"
     />
     <AppLoader
       v-else-if="reportLoading"
