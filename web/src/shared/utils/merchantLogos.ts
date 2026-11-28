@@ -126,6 +126,7 @@ const BRANDS: [RegExp, Mark][] = [
   // Groceries & pharmacy
   [/tiv ?taam|טיב טעם/i, { text: "TT", bg: "#00843D", domain: "tivtaam.co.il" }],
   [/hinam|חינם פלוס/i, { text: "H+", bg: "#E30613", domain: "hinam.co.il" }],
+  [/סופר אגמים|מרכולית אגמים|super agamim/i, { text: "SA", bg: "#2E7D32" }],
   [/shufersal|שופרסל/i, { text: "S", bg: "#E2001A", domain: "shufersal.co.il" }],
   [/rami ?levy|רמי לוי/i, { text: "RL", bg: "#003DA5", domain: "rami-levy.co.il" }],
   [/yochananof|יוחננוף/i, { text: "Y", bg: "#E4002B", domain: "yochananof.co.il" }],
@@ -192,7 +193,7 @@ const BRANDS: [RegExp, Mark][] = [
   [/מכבי|maccabi/i, { text: "M", bg: "#00539B", domain: "maccabi4u.co.il" }],
   [/ביטוח חקלאי/i, { text: "BH", bg: "#2E7D32", domain: "bth.co.il" }],
   // Small neighbourhood shops and fuel stations share one generic mark (specific brands above win: Paz, Delek, Sonol…)
-  [/מינימרקט|מיני מרקט|mini ?market|מרכולית|מכולת|סופר אגמים|super agamim|טריו מרקט|trio market|גו מרקט|go market|מרקט vip|market vip|ממ סופר|mm super|corner ?shop|convenience store|תחנת דלק|תחנת תדלוק|gas station|petrol|fuel station|דור אלון|dor alon|אלונית|alonit|דלקן|delkan/i, { text: "🛒", bg: "#2E9E5B", domain: "minimarket" }],
+  [/מינימרקט|מיני מרקט|mini ?market|מרכולית|מכולת|טריו מרקט|trio market|גו מרקט|go market|מרקט vip|market vip|ממ סופר|mm super|corner ?shop|convenience store|תחנת דלק|תחנת תדלוק|gas station|petrol|fuel station|דור אלון|dor alon|אלונית|alonit|דלקן|delkan/i, { text: "🛒", bg: "#2E9E5B", domain: "minimarket" }],
   [/revolut/i, { icon: "revolut" }],
   [/paypal/i, { icon: "paypal" }],
 ];
