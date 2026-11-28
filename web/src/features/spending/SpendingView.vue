@@ -13,9 +13,7 @@
   />
   <template v-else-if="report || reportLoading || overviewPeriod">
     <DemoBanner />
-    <header class="overview-page-header">
-      <h2 class="overview-page-title">{{ t("Spending overview") }}</h2>
-    </header>
+    <h2 class="page-title--sr">{{ t("Spending overview") }}</h2>
     <div class="seg overview-seg" role="tablist" :aria-label="t('Period')">
       <button type="button" role="tab" class="seg-btn" :class="{ 'seg-btn--on': !overviewPeriod }" :aria-selected="!overviewPeriod" @click="showCycles">
         {{ t("Cycle") }}

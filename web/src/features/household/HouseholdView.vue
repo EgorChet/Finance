@@ -2,7 +2,7 @@
   <div>
     <DemoBanner />
     <header class="bx-page-head">
-      <h2 class="page-title">{{ t("Budget") }}</h2>
+      <h2 class="page-title--sr">{{ t("Budget") }}</h2>
       <p v-if="!auth.isDemo && !auth.canEditBudget" class="bx-locked">🔒 {{ t("Only Egor can change the budget") }}</p>
       <p
         v-if="!loading && saveStatus"
