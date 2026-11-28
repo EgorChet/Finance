@@ -37,19 +37,34 @@
     <section class="pd-card">
       <h3 class="pd-card-title">{{ t("Where it went") }}</h3>
       <ul v-if="topCategories.length" class="pd-cats">
-        <li v-for="row in topCategories" :key="row.category" class="pd-cat">
-          <CategoryIcon :category="row.category" />
-          <span class="pd-cat-body">
-            <span class="pd-cat-top">
-              <span class="pd-cat-name">{{ catName(row.category) }}</span>
-              <b>{{ whole(row.current) }}</b>
+        <li v-for="row in topCategories" :key="row.category" class="pd-cat-item">
+          <button type="button" class="pd-cat" :aria-expanded="open.has(row.category)" @click="toggle(row.category)">
+            <CategoryIcon :category="row.category" />
+            <span class="pd-cat-body">
+              <span class="pd-cat-top">
+                <span class="pd-cat-name">{{ catName(row.category) }}</span>
+                <b>{{ whole(row.current) }}</b>
+              </span>
+              <span class="pd-cat-track"><span :style="{ width: `${row.barPct}%` }" /></span>
+              <span class="pd-cat-meta">
+                <span>{{ t("{pct}% of spending", { pct: Math.round(row.sharePct) }) }}</span>
+                <span v-if="row.trend" :class="`pd-trend--${row.trend.cls}`">{{ row.trend.text }}</span>
+              </span>
             </span>
-            <span class="pd-cat-track"><span :style="{ width: `${row.barPct}%` }" /></span>
-            <span class="pd-cat-meta">
-              <span>{{ t("{pct}% of spending", { pct: Math.round(row.sharePct) }) }}</span>
-              <span v-if="row.trend" :class="`pd-trend--${row.trend.cls}`">{{ row.trend.text }}</span>
-            </span>
-          </span>
+            <span class="pd-cat-chevron" :class="{ 'pd-cat-chevron--open': open.has(row.category) }" aria-hidden="true">›</span>
+          </button>
+          <ul v-if="open.has(row.category)" class="pd-subs">
+            <li v-for="m in breakdown(row.category).rows" :key="m.name" class="pd-sub">
+              <span class="pd-sub-name">{{ m.name }}<small>{{ subMeta(m) }}</small></span>
+              <b>{{ whole(m.total) }}</b>
+              <span class="pd-sub-pct">{{ Math.round((m.total / row.current) * 100) }}%</span>
+            </li>
+            <li v-if="breakdown(row.category).rest" class="pd-sub pd-sub--rest">
+              <span class="pd-sub-name">{{ t("Other") }}<small>{{ t("{n} {n|payment|payments}", { n: breakdown(row.category).rest!.count }) }}</small></span>
+              <b>{{ whole(breakdown(row.category).rest!.total) }}</b>
+              <span class="pd-sub-pct">{{ Math.round((breakdown(row.category).rest!.total / row.current) * 100) }}%</span>
+            </li>
+          </ul>
         </li>
       </ul>
       <p v-else class="bx-empty-line">{{ t("No spending in this period.") }}</p>
@@ -60,12 +75,41 @@
 <script setup lang="ts">
 import { catName, dateTag, isRu, t, tr } from "@/shared/i18n";
 import CategoryIcon from "@/shared/components/CategoryIcon.vue";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { formatIlsWhole } from "@/shared/utils/format";
 import MonthBars from "@/features/spending/components/MonthBars.vue";
 import type { SpendingPeriodAnalysis } from "@/features/spending/utils/spendingPeriod";
+import { merchantsInCategory, type MerchantShare } from "@/features/spending/utils/periodMerchants";
+import type { Transaction } from "@/shared/types";
 
-const props = defineProps<{ analysis: SpendingPeriodAnalysis }>();
+const props = defineProps<{ analysis: SpendingPeriodAnalysis; /** The period's charges, for the per-shop breakdown inside a category. */ transactions: Transaction[] }>();
+
+/** Categories the user has opened to see who the money went to. */
+const open = ref(new Set<string>());
+function toggle(category: string) {
+  const next = new Set(open.value);
+  if (!next.delete(category)) next.add(category);
+  open.value = next;
+}
+// A fresh cache whenever the period or its charges change.
+const breakdowns = computed(() => {
+  void props.analysis;
+  void props.transactions;
+  return new Map<string, ReturnType<typeof merchantsInCategory>>();
+});
+function breakdown(category: string) {
+  const cache = breakdowns.value;
+  let b = cache.get(category);
+  if (!b) {
+    b = merchantsInCategory(props.transactions, props.analysis.current, category);
+    cache.set(category, b);
+  }
+  return b;
+}
+function subMeta(m: MerchantShare): string {
+  if (m.count <= 1) return t("1 payment");
+  return t("{n} {n|payment|payments} · up to {max}", { n: m.count, max: whole(m.max) });
+}
 
 const whole = (n: number) => formatIlsWhole(n);
 
