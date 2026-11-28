@@ -5477,18 +5477,19 @@ button.topup-item {
   height: 36px;
 }
 
-/* Today's date, top of the budget card's right column, above the "N more bills" chip. */
+/* Today's date, top of the budget card's right column, above the "N more bills" chip: one line. */
 .bh-date {
-  display: grid;
-  justify-items: end;
-  gap: 0.05rem;
-  margin-bottom: 0.15rem;
-  text-align: right;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.3rem;
+  margin-bottom: 0.2rem;
+  white-space: nowrap;
   line-height: 1.2;
 }
 
 .bh-date b {
-  font-size: 0.95rem;
+  font-size: 0.88rem;
   font-weight: 700;
   color: var(--text);
 }
