@@ -2,7 +2,7 @@
   <div class="home-page">
     <DemoBanner />
     <!-- With a live plan the date sits inside the budget card; without one the screen keeps its title row. -->
-    <header v-if="!summaryPlan" class="today-head">
+    <header v-if="!spendingLoading && !summaryPlan" class="today-head">
       <h2 class="page-title">{{ t("Today") }}</h2>
       <span class="today-date">· {{ todayLabel }}</span>
     </header>

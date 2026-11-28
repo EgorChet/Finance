@@ -37,7 +37,7 @@
         </template>
       </div>
       <div v-if="setAsideLine || streak || dateTitle" class="bh-chips">
-        <span v-if="dateTitle" class="bh-date"><b>{{ dateTitle }}</b><small>{{ dateSub }}</small></span>
+        <span v-if="dateTitle" class="bh-date"><b>{{ dateTitle }}</b><small>· {{ dateSub }}</small></span>
         <span v-if="streak" class="bh-chip bh-chip--good">👍 {{ t("{n} {n|day|days} on track", { n: streak.days }) }}</span>
         <span v-if="setAsideLine" class="bh-chip">{{ setAsideLine }}</span>
       </div>
