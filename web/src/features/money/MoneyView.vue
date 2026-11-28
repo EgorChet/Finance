@@ -1,9 +1,7 @@
 <template>
   <div>
     <DemoBanner />
-    <header class="bx-page-head">
-      <h2 class="page-title">{{ t("Money") }}</h2>
-    </header>
+    <h2 class="page-title--sr">{{ t("Money") }}</h2>
     <div class="money-cols">
       <div class="money-col">
         <SavingsCard :payslips="payslips" :payslips-ready="payslipsReady" />

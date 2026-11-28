@@ -1,7 +1,7 @@
 <template>
   <div class="find">
     <DemoBanner />
-    <h2 class="page-title">{{ t("Transactions") }}</h2>
+    <h2 class="page-title--sr">{{ t("Transactions") }}</h2>
     <div class="seg" role="tablist" :aria-label="t('Transactions')">
       <button type="button" role="tab" class="seg-btn" :class="{ 'seg-btn--on': view === 'charges' }" :aria-selected="view === 'charges'" @click="setView('charges')">
         {{ t("Charges") }}
