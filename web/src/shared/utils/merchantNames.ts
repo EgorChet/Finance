@@ -79,7 +79,7 @@ const NAMES: [RegExp, string][] = [
   // Local places (transliterated)
   [/דני בתי מאפה/, "Dani Bakery"],
   // Also whatever Hebrew spelling it came under — the old English label wins over nothing.
-  [/מרכולית אגמים|סופר אגמים|super agamim/i, "Super Agamim"],
+  [/מרכולית אגמים|סופר אגמים|super agamim(?!\s*\(?\s*(?:belarus|беларусь))/i, "Super Agamim"],
   [/ממתקים אגמים/, "Agamim Sweets"],
   [/רונן בשרים/, "Ronen Meats"],
   [/גינגר בריאות/, "Ginger Health Food"],
@@ -200,9 +200,9 @@ const CANONICAL: [RegExp, string][] = [
   [/deli vino|דלי וינו/i, "Deli Vino"],
   [/skims/i, "SKIMS"],
   [/משרד התחבורה/, "Ministry of Transport"],
-  // Saved under an odd label ("Super Agamim (Belarus)"); it is a supermarket.
+  // Agamim is a supermarket. A label with "(Belarus)" is a different shop and stays as it is.
   // Also whatever Hebrew spelling it came under — the old English label wins over nothing.
-  [/מרכולית אגמים|סופר אגמים|super agamim/i, "Super Agamim"],
+  [/מרכולית אגמים|סופר אגמים|super agamim(?!\s*\(?\s*(?:belarus|беларусь))/i, "Super Agamim"],
   [/arcaffe|ארקפה/i, "Arcaffe"],
   [/\baroma\b|ארומה/i, "Aroma"],
   [/roladin|רולדין/i, "Roladin"],
