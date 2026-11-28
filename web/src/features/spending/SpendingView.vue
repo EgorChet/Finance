@@ -25,6 +25,7 @@
         {{ t("12 cycles") }}
       </button>
     </div>
+    <PendingChecks :transactions="paceReport?.transactions ?? []" :today="todayIso" />
     <CyclePicker v-if="!overviewPeriod" :model-value="selectedMonth" :months="displayMonths" @update:model-value="onMonthSelected" />
     <AppLoader
       v-if="overviewPeriod && periodLoading"
@@ -103,6 +104,7 @@ import AppLoader from "@/shared/components/AppLoader.vue";
 import ErrorBanner from "@/shared/components/ErrorBanner.vue";
 import CyclePicker from "@/features/spending/components/CyclePicker.vue";
 import MonthBars from "@/features/spending/components/MonthBars.vue";
+import PendingChecks from "@/features/spending/components/PendingChecks.vue";
 import PendingCycleCard from "@/features/spending/components/PendingCycleCard.vue";
 import SpendingPeriodPanel from "@/features/spending/components/SpendingPeriodPanel.vue";
 import SummaryMetrics from "@/features/spending/components/SummaryMetrics.vue";
@@ -207,6 +209,10 @@ const periodLoading = ref(false);
 
 
 const refDate = computed(() => referenceDate(auth.isDemo, auth.demoAsOf));
+const todayIso = computed(() => {
+  const d = refDate.value;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+});
 
 const periodAnalysis = computed(() => {
   if (!overviewPeriod.value || !paceReport.value) return null;
