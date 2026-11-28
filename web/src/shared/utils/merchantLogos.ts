@@ -126,7 +126,7 @@ const BRANDS: [RegExp, Mark][] = [
   // Groceries & pharmacy
   [/tiv ?taam|טיב טעם/i, { text: "TT", bg: "#00843D", domain: "tivtaam.co.il" }],
   [/hinam|חינם פלוס/i, { text: "H+", bg: "#E30613", domain: "hinam.co.il" }],
-  [/סופר אגמים|מרכולית אגמים|super agamim/i, { text: "SA", bg: "#2E7D32" }],
+  [/סופר אגמים|מרכולית אגמים|super agamim(?!\s*\(?\s*(?:belarus|беларусь))/i, { text: "SA", bg: "#2E7D32" }],
   [/shufersal|שופרסל/i, { text: "S", bg: "#E2001A", domain: "shufersal.co.il" }],
   [/rami ?levy|רמי לוי/i, { text: "RL", bg: "#003DA5", domain: "rami-levy.co.il" }],
   [/yochananof|יוחננוף/i, { text: "Y", bg: "#E4002B", domain: "yochananof.co.il" }],
