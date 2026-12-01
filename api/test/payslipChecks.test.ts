@@ -4,9 +4,9 @@ import { checkVacation } from "../../core/salary/payslipChecks.js";
 import type { Payslip } from "../../core/salary/payslip.js";
 
 /** One payslip with only the vacation balance filled in (the checks read nothing else here). */
-function slip(year: number, month: number, previous: number, added: number, used = 0): Payslip {
+function slip(year: number, month: number, previous: number | null, added: number | null, used = 0, balance: number | null = previous == null ? null : previous + (added ?? 0) - used): Payslip {
   const id = `${year}-${String(month).padStart(2, "0")}`;
-  return { id, year, month, payments: [], job: {}, leave: [{ kind: "vacation", previous, added, used, balance: previous + added - used }] } as unknown as Payslip;
+  return { id, year, month, payments: used > 0 ? [{ description: "חופשה", kind: "vacation", quantity: used, rate: 100, taxableValue: null, amount: used * 100, benefit: false }] : [], job: {}, leave: [{ kind: "vacation", previous, added, used, balance }] } as unknown as Payslip;
 }
 
 // Jul −0.5, Aug +1, Sep opens 1.5 higher (made up), Oct −0.5, Nov opens 1.5 higher (made up)
@@ -45,4 +45,29 @@ test("a short accrual that is never made up stays a warning", () => {
 test("a jump of a different size does not cancel the shortfall", () => {
   const r = checkVacation([slip(2025, 5, 2, 1), slip(2025, 6, 3, 1), slip(2025, 7, 4, -0.5), slip(2025, 8, 4.5, 1)]);
   assert.ok(r.rows.some((x) => x.flags.some((f) => f.severity === "warn")));
+});
+
+test("a month with no accrual line at all counts as a shortfall, made up by a later +1 jump", () => {
+  const r = checkVacation([
+    slip(2024, 10, 2, 1),
+    slip(2024, 11, 3, 2),
+    slip(2024, 12, 5, null, 1), // no accrual line, one day taken
+    slip(2025, 1, 4, 1, 2),
+    slip(2025, 2, 3, 1),
+    slip(2025, 3, 4, 1, 0.5),
+    slip(2025, 4, 5.5, 1, 4), // opens 1 above the 4.5 left in March
+  ]);
+  const dec = r.rows.find((x) => x.month === 12 && x.year === 2024)!;
+  assert.equal(dec.flags[0]!.severity, "info");
+  assert.equal(dec.flags[0]!.values.pairMonth, 4);
+  assert.equal(r.flagged, 0);
+  assert.equal(r.jumpTotal, 0);
+});
+
+test("a payslip without any vacation balance is not a missing accrual, and an unexplained +0.5 stays a warning", () => {
+  const none = checkVacation([slip(2024, 7, null, null), slip(2024, 8, null, 1)]);
+  assert.equal(none.flagged, 0);
+  const r = checkVacation([slip(2025, 4, 5.5, 1, 4), slip(2025, 5, 3, 1)]);
+  assert.equal(r.flagged, 1);
+  assert.equal(r.jumpTotal, 0.5);
 });

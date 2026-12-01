@@ -130,6 +130,9 @@ export function checkVacation(payslips: Payslip[], lastMonths?: number): Vacatio
       }
       if (added != null && usualAccrual != null && added < usualAccrual && used === 0) {
         flags.push({ kind: "accrual", severity: "warn", values: { added, usual: usualAccrual } });
+      } else if (added == null && usualAccrual != null && previous != null && balance != null && near(previous - used, balance)) {
+        // No accrual line at all, yet the balance is carried (a payslip with no vacation data has no balances).
+        flags.push({ kind: "accrual", severity: "warn", values: { added: 0, usual: usualAccrual } });
       }
       prevBalance = balance ?? prevBalance;
     }
