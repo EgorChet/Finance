@@ -5,15 +5,15 @@
         <p class="pc-status">{{ report.flagged ? t("Worth asking about ({n})", { n: report.flagged }) : t("All adds up") }}</p>
         <div class="pc-stats">
           <span>
-            <small>{{ t("Vacation balance") }}</small>
-            <strong>{{ days(report.opening) }} → {{ days(report.closing) }}</strong>
+            <small>{{ t("Vacation balance now") }}</small>
+            <strong>{{ days(full.closing) }}</strong>
           </span>
           <span>
-            <small>{{ t("Days added") }}</small>
+            <small>{{ t(showAll ? "Days added, all time" : "Days added, last year") }}</small>
             <strong>{{ days(report.addedTotal) }}</strong>
           </span>
           <span>
-            <small>{{ t("Days taken") }}</small>
+            <small>{{ t(showAll ? "Days taken, all time" : "Days taken, last year") }}</small>
             <strong>{{ days(report.usedTotal) }}</strong>
           </span>
         </div>
