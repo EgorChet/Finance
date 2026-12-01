@@ -91,6 +91,7 @@ function pairLabel(v: Record<string, number>): string {
 function message(f: CheckFlag): string {
   const v = f.values;
   if (f.severity === "info") {
+    if (v.reversal) return t("Gives back {n} days taken in {month}", { n: days(v.difference), month: pairLabel(v) });
     return f.kind === "accrual"
       ? t("Added {added} days instead of {usual}, made up in {month}", { added: days(v.added), usual: days(v.usual), month: pairLabel(v) })
       : t("Makes up {n} days short in {month}", { n: days(v.difference), month: pairLabel(v) });

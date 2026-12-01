@@ -204,6 +204,7 @@ export const RU: Record<string, string> = {
   "Sync .xlsx files": "Синхронизировать .xlsx",
   "Sign out": "Выйти",
   "Markets": "Рынки",
+  "Gives back {n} days taken in {month}": "Возвращает {n} дн., списанные в {month}",
   "Added {added} days instead of {usual}, made up in {month}": "Начислено {added} дн. вместо {usual}, восполнено: {month}",
   "Makes up {n} days short in {month}": "Восполняет недостачу {n} дн. за {month}",
   "{n} {n|payment|payments} · up to {max}": "{n} {n|платёж|платежа|платежей} · до {max}",

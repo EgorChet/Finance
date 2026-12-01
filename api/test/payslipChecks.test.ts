@@ -71,3 +71,25 @@ test("a payslip without any vacation balance is not a missing accrual, and an un
   assert.equal(r.flagged, 1);
   assert.equal(r.jumpTotal, 0.5);
 });
+
+test("a jump equal to the days taken two months before is that deduction undone", () => {
+  // Mar takes 0.5; Apr is clean; May opens 0.5 above April's end.
+  const r = checkVacation([slip(2025, 2, 3, 1), slip(2025, 3, 4, 1, 0.5), slip(2025, 4, 4.5, 1), slip(2025, 5, 6, 1)]);
+  const may = r.rows.find((x) => x.month === 5)!;
+  assert.equal(may.flags[0]!.severity, "info");
+  assert.equal(may.flags[0]!.values.reversal, 1);
+  assert.equal(may.flags[0]!.values.pairMonth, 3);
+  assert.equal(r.flagged, 0);
+  assert.equal(r.jumpTotal, 0);
+});
+
+test("a jump of a different size than the days taken stays a warning", () => {
+  const r = checkVacation([slip(2025, 2, 3, 1), slip(2025, 3, 4, 1, 1), slip(2025, 4, 4, 1), slip(2025, 5, 5.5, 1)]);
+  assert.equal(r.flagged, 1);
+  assert.equal(r.jumpTotal, 0.5);
+});
+
+test("one deduction can be undone only once", () => {
+  const r = checkVacation([slip(2025, 3, 4, 1, 0.5), slip(2025, 4, 4.5, 1), slip(2025, 5, 6, 1), slip(2025, 6, 7.5, 1)]);
+  assert.equal(r.flagged, 1);
+});
