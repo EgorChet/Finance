@@ -9,16 +9,16 @@
             <strong>{{ days(full.closing) }}</strong>
           </span>
           <span>
-            <small>{{ t(showAll ? "Days added, all time" : "Days added, last year") }}</small>
-            <strong>{{ days(report.addedTotal) }}</strong>
+            <small>{{ t("Days added, all time") }}</small>
+            <strong>{{ days(full.addedTotal) }}</strong>
           </span>
           <span>
-            <small>{{ t(showAll ? "Days taken, all time" : "Days taken, last year") }}</small>
-            <strong>{{ days(report.usedTotal) }}</strong>
+            <small>{{ t("Days taken, all time") }}</small>
+            <strong>{{ days(full.usedTotal) }}</strong>
           </span>
         </div>
-        <p v-if="Math.abs(report.jumpTotal) > 0.01" class="pc-jump">
-          {{ t("{n} days appeared between payslips without being added", { n: days(report.jumpTotal) }) }}
+        <p v-if="Math.abs(full.jumpTotal) > 0.01" class="pc-jump">
+          {{ t("{n} days appeared between payslips without being added", { n: days(full.jumpTotal) }) }}
         </p>
       </section>
 
