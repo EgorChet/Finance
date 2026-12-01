@@ -42,6 +42,10 @@ export interface VacationReport {
   closing: number | null;
   addedTotal: number;
   usedTotal: number;
+  /** Days added back later to make up short or missing accruals (settled jumps): they belong to "added". */
+  madeUpTotal: number;
+  /** Days taken that were later given back (deductions undone): they do not belong to "taken". */
+  reversedTotal: number;
   /** Balance that appeared between payslips without being added or used (the sum of "carry" differences). */
   jumpTotal: number;
 }
@@ -113,6 +117,11 @@ function settleShortfalls(rows: VacationRow[], usual: number | null): void {
     const short = row.flags.find((f) => f.kind === "accrual");
     if (short && usual != null) open.push({ row, flag: short, amount: usual - short.values.added });
   }
+}
+
+function sum(rows: VacationRow[], pick: (f: CheckFlag) => boolean): number {
+  const total = rows.reduce((s, r) => s + r.flags.filter((f) => f.kind === "carry" && pick(f)).reduce((x, f) => x + f.values.difference, 0), 0);
+  return Math.round(total * 100) / 100;
 }
 
 /** `lastMonths`: report only the latest N payslips (the carry check still sees the month before them). */
@@ -201,6 +210,8 @@ export function checkVacation(payslips: Payslip[], lastMonths?: number): Vacatio
     closing: withBalance.length ? withBalance[withBalance.length - 1].balance : null,
     addedTotal: rows.reduce((s, r) => s + (r.added ?? 0), 0),
     usedTotal: rows.reduce((s, r) => s + (r.used ?? 0), 0),
+    madeUpTotal: sum(rows, (f) => f.severity === "info" && !f.values.reversal),
+    reversedTotal: sum(rows, (f) => f.severity === "info" && !!f.values.reversal),
     jumpTotal: rows.reduce((s, r) => s + r.flags.filter((f) => f.kind === "carry" && f.severity !== "info").reduce((x, f) => x + f.values.difference, 0), 0),
   };
 }

@@ -93,3 +93,13 @@ test("one deduction can be undone only once", () => {
   const r = checkVacation([slip(2025, 3, 4, 1, 0.5), slip(2025, 4, 4.5, 1), slip(2025, 5, 6, 1), slip(2025, 6, 7.5, 1)]);
   assert.equal(r.flagged, 1);
 });
+
+test("added + made up, minus taken, minus given back, adds up to the balance", () => {
+  const r = checkVacation(settled);
+  assert.equal(r.madeUpTotal, 3);
+  assert.equal(r.reversedTotal, 0);
+  assert.equal((r.opening ?? 0) + r.addedTotal + r.madeUpTotal - r.usedTotal, r.closing);
+  const back = checkVacation([slip(2025, 2, 3, 1), slip(2025, 3, 4, 1, 0.5), slip(2025, 4, 4.5, 1), slip(2025, 5, 6, 1)]);
+  assert.equal(back.reversedTotal, 0.5);
+  assert.equal((back.opening ?? 0) + back.addedTotal + back.madeUpTotal - (back.usedTotal - back.reversedTotal), back.closing);
+});
