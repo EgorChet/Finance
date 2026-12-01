@@ -10,13 +10,16 @@
           </span>
           <span>
             <small>{{ t("Days added, all time") }}</small>
-            <strong>{{ days(full.addedTotal) }}</strong>
+            <strong>{{ days(full.addedTotal + full.madeUpTotal) }}</strong>
           </span>
           <span>
             <small>{{ t("Days taken, all time") }}</small>
-            <strong>{{ days(full.usedTotal) }}</strong>
+            <strong>{{ days(full.usedTotal - full.reversedTotal) }}</strong>
           </span>
         </div>
+        <p v-if="full.madeUpTotal > 0.01 || full.reversedTotal > 0.01" class="pc-jump">
+          {{ t("Added includes {a} made up later; taken excludes {b} given back", { a: days(full.madeUpTotal), b: days(full.reversedTotal) }) }}
+        </p>
         <p v-if="Math.abs(full.jumpTotal) > 0.01" class="pc-jump">
           {{ t("{n} days appeared between payslips without being added", { n: days(full.jumpTotal) }) }}
         </p>
