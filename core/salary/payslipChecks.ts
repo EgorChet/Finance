@@ -61,14 +61,29 @@ const PAID_DAY_KINDS = new Set(["vacation", "holidays", "election_day"]);
 /**
  * Payroll sometimes books a short accrual (−0.5 instead of +1) and makes it up later as a jump in the opening
  * balance (+1.5). When a jump equals what the earlier short accruals lack, both are downgraded to "info":
- * the balance is right, nothing to ask about. A jump or shortfall with no partner stays a warning.
+ * the balance is right, nothing to ask about. A jump equal to the days taken in one of the last three months is a
+ * deduction that was undone ("reversal"). A jump or shortfall with no partner stays a warning.
  */
 function settleShortfalls(rows: VacationRow[], usual: number | null): void {
-  if (usual == null) return;
   const open: { row: VacationRow; flag: CheckFlag; amount: number }[] = [];
-  for (const row of rows) {
+  const reversed = new Set<VacationRow>();
+  for (const [index, row] of rows.entries()) {
     const jump = row.flags.find((f) => f.kind === "carry" && f.values.difference > EPS);
-    if (jump && open.length) {
+    if (jump && jump.severity !== "info" && !open.some((o) => near(o.amount, jump.values.difference))) {
+      // A jump equal to the days taken in one of the last three months: that deduction was undone.
+      for (let back = 1; back <= 3 && index - back >= 0; back++) {
+        const earlier = rows[index - back];
+        if (earlier.used != null && earlier.used > 0 && !reversed.has(earlier) && near(earlier.used, jump.values.difference)) {
+          reversed.add(earlier);
+          jump.severity = "info";
+          jump.values.pairYear = earlier.year;
+          jump.values.pairMonth = earlier.month;
+          jump.values.reversal = 1;
+          break;
+        }
+      }
+    }
+    if (jump && jump.severity !== "info" && open.length && usual != null) {
       // Prefer one shortfall that matches exactly, else the oldest ones that add up to the jump.
       const single = open.findIndex((o) => near(o.amount, jump.values.difference));
       let picked = single >= 0 ? [single] : [];
@@ -96,7 +111,7 @@ function settleShortfalls(rows: VacationRow[], usual: number | null): void {
       }
     }
     const short = row.flags.find((f) => f.kind === "accrual");
-    if (short) open.push({ row, flag: short, amount: usual - short.values.added });
+    if (short && usual != null) open.push({ row, flag: short, amount: usual - short.values.added });
   }
 }
 
