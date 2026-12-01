@@ -147,7 +147,7 @@ test("savings add up your deductions and the employer's deposits over the paysli
   assert.equal(savingsFromPayslips([]).total, 0);
 });
 
-test("vacation check: pay matches days taken, carry jumps and odd accruals are flagged", () => {
+test("vacation check: pay matches days taken; a short accrual and the jump that makes it up are settled", () => {
   const { payslip: p } = parsePayslipItems(page());
   assert.ok(p);
   const month = (id: string, leave: [number, number, number | null, number], pay: { qty: number; rate: number } | null, base = 12000) => ({
@@ -176,9 +176,14 @@ test("vacation check: pay matches days taken, carry jumps and odd accruals are f
   assert.deepEqual(kinds("2026-03"), ["accrual"]);
   assert.deepEqual(kinds("2026-04"), ["carry"]);
   assert.deepEqual(kinds("2026-05"), ["paid_days"]);
-  assert.equal(r.jumpTotal, 1.5);
+  // The −0.5 in March and the +1.5 jump in April cancel (they stay listed, as "info"); only the paid-days error is left.
+  const sev = (id: string) => r.rows.find((x) => x.id === id)!.flags.map((f) => f.severity);
+  assert.deepEqual(sev("2026-03"), ["info"]);
+  assert.deepEqual(sev("2026-04"), ["info"]);
+  assert.deepEqual(sev("2026-05"), ["error"]);
+  assert.equal(r.jumpTotal, 0);
   assert.equal(r.usedTotal, 3);
-  assert.equal(r.flagged, 3);
+  assert.equal(r.flagged, 1);
   assert.equal(checkVacation(list, 2).rows.length, 2);
   assert.deepEqual(checkVacation(list, 2).rows[0].flags.map((f) => f.kind), ["carry"]);
 });

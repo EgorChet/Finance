@@ -35,7 +35,7 @@
             <span v-if="r.paidDays > 0" class="pc-chip pc-chip--ok">
               {{ t("Paid {days} days · {amount}", { days: days(r.paidDays), amount: formatIlsWhole(r.paidAmount) }) }}
             </span>
-            <span v-for="(f, i) in r.flags" :key="i" class="pc-chip" :class="f.severity === 'error' ? 'pc-chip--error' : 'pc-chip--warn'">
+            <span v-for="(f, i) in r.flags" :key="i" class="pc-chip" :class="chipClass(f)">
               {{ message(f) }}
             </span>
           </div>
@@ -79,8 +79,22 @@ function monthLabel(r: VacationRow): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+function chipClass(f: CheckFlag): string {
+  return f.severity === "error" ? "pc-chip--error" : f.severity === "info" ? "pc-chip--info" : "pc-chip--warn";
+}
+
+/** "сентябрь 2025" for the payslip a settled flag cancels against. */
+function pairLabel(v: Record<string, number>): string {
+  return new Date(v.pairYear, v.pairMonth - 1, 1).toLocaleDateString(dateTag(), { month: "long", year: "numeric" });
+}
+
 function message(f: CheckFlag): string {
   const v = f.values;
+  if (f.severity === "info") {
+    return f.kind === "accrual"
+      ? t("Added {added} days instead of {usual}, made up in {month}", { added: days(v.added), usual: days(v.usual), month: pairLabel(v) })
+      : t("Makes up {n} days short in {month}", { n: days(v.difference), month: pairLabel(v) });
+  }
   switch (f.kind) {
     case "accrual":
       return t("Added {added} days instead of the usual {usual}", { added: days(v.added), usual: days(v.usual) });
@@ -191,6 +205,10 @@ function message(f: CheckFlag): string {
 .pc-chip--warn {
   background: color-mix(in srgb, #fbbf24 20%, transparent);
   color: #fbbf24;
+}
+.pc-chip--info {
+  background: var(--surface-alt);
+  color: var(--text-muted);
 }
 .pc-chip--error {
   background: color-mix(in srgb, var(--danger) 18%, transparent);

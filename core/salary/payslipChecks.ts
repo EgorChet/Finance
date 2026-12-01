@@ -10,8 +10,12 @@ export type CheckKind = "accrual" | "carry" | "balance_math" | "paid_days" | "ra
 
 export interface CheckFlag {
   kind: CheckKind;
-  /** "error": the numbers contradict each other. "warn": unusual, worth asking about. */
-  severity: "warn" | "error";
+  /**
+   * "error": the numbers contradict each other. "warn": unusual, worth asking about.
+   * "info": unusual but already put right by another payslip (a short accrual and the jump that makes it up).
+   */
+  severity: "warn" | "error" | "info";
+  /** A settled flag also carries `pairYear` and `pairMonth`: the payslip it cancels against. */
   values: Record<string, number>;
 }
 
@@ -53,6 +57,48 @@ function median(values: number[]): number | null {
 }
 
 const PAID_DAY_KINDS = new Set(["vacation", "holidays", "election_day"]);
+
+/**
+ * Payroll sometimes books a short accrual (−0.5 instead of +1) and makes it up later as a jump in the opening
+ * balance (+1.5). When a jump equals what the earlier short accruals lack, both are downgraded to "info":
+ * the balance is right, nothing to ask about. A jump or shortfall with no partner stays a warning.
+ */
+function settleShortfalls(rows: VacationRow[], usual: number | null): void {
+  if (usual == null) return;
+  const open: { row: VacationRow; flag: CheckFlag; amount: number }[] = [];
+  for (const row of rows) {
+    const jump = row.flags.find((f) => f.kind === "carry" && f.values.difference > EPS);
+    if (jump && open.length) {
+      // Prefer one shortfall that matches exactly, else the oldest ones that add up to the jump.
+      const single = open.findIndex((o) => near(o.amount, jump.values.difference));
+      let picked = single >= 0 ? [single] : [];
+      if (!picked.length) {
+        let sum = 0;
+        for (let i = 0; i < open.length; i++) {
+          sum += open[i].amount;
+          if (near(sum, jump.values.difference)) {
+            picked = Array.from({ length: i + 1 }, (_, k) => k);
+            break;
+          }
+        }
+      }
+      if (picked.length) {
+        const last = open[picked[picked.length - 1]];
+        jump.severity = "info";
+        jump.values.pairYear = last.row.year;
+        jump.values.pairMonth = last.row.month;
+        for (const i of picked) {
+          open[i].flag.severity = "info";
+          open[i].flag.values.pairYear = row.year;
+          open[i].flag.values.pairMonth = row.month;
+        }
+        for (const i of [...picked].reverse()) open.splice(i, 1);
+      }
+    }
+    const short = row.flags.find((f) => f.kind === "accrual");
+    if (short) open.push({ row, flag: short, amount: usual - short.values.added });
+  }
+}
 
 /** `lastMonths`: report only the latest N payslips (the carry check still sees the month before them). */
 export function checkVacation(payslips: Payslip[], lastMonths?: number): VacationReport {
@@ -125,16 +171,18 @@ export function checkVacation(payslips: Payslip[], lastMonths?: number): Vacatio
     });
   }
 
+  settleShortfalls(all, usualAccrual);
+
   const rows = lastMonths ? all.slice(-lastMonths) : all;
   const withBalance = rows.filter((r) => r.balance != null);
   return {
     rows,
-    flagged: rows.filter((r) => r.flags.length).length,
+    flagged: rows.filter((r) => r.flags.some((f) => f.severity !== "info")).length,
     usualAccrual,
     opening: rows.find((r) => r.previous != null)?.previous ?? null,
     closing: withBalance.length ? withBalance[withBalance.length - 1].balance : null,
     addedTotal: rows.reduce((s, r) => s + (r.added ?? 0), 0),
     usedTotal: rows.reduce((s, r) => s + (r.used ?? 0), 0),
-    jumpTotal: rows.reduce((s, r) => s + r.flags.filter((f) => f.kind === "carry").reduce((x, f) => x + f.values.difference, 0), 0),
+    jumpTotal: rows.reduce((s, r) => s + r.flags.filter((f) => f.kind === "carry" && f.severity !== "info").reduce((x, f) => x + f.values.difference, 0), 0),
   };
 }
