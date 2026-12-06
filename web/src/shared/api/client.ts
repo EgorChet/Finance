@@ -191,6 +191,10 @@ export async function fetchReport(
   return get<SpendingReport>(`${prefix(demo)}/report${q}`, token);
 }
 
+export async function fetchRegularCharges(token?: string) {
+  return get<{ overrides: import("@core/spending/regularCharges").RegularChargeOverrides }>(`${prefix(false)}/regular-charges`, token);
+}
+
 export async function saveRegularCharges(
   overrides: import("@core/spending/regularCharges").RegularChargeOverrides,
   token?: string,

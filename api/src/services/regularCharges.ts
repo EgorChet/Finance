@@ -16,19 +16,27 @@ export function normalizeRegularChargeOverrides(input: unknown): RegularChargeOv
   if (!input || typeof input !== "object") return out;
   for (const [id, raw] of Object.entries(input as Record<string, unknown>)) {
     if (!raw || typeof raw !== "object") continue;
-    const r = raw as { off?: unknown; amount?: unknown; custom?: unknown; dismissed?: unknown; alias?: unknown };
+    const r = raw as { off?: unknown; amount?: unknown; custom?: unknown; dismissed?: unknown; alias?: unknown; skipCycle?: unknown };
     const alias = typeof r.alias === "string" && r.alias.trim() ? r.alias.trim().slice(0, 60) : null;
+    // The start date of the one cycle this bill is released for; anything else is dropped.
+    const skip = typeof r.skipCycle === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.skipCycle) ? r.skipCycle : null;
     if (id.startsWith(CUSTOM_RULE_PREFIX)) {
       // A bill confirmed from a suggestion, or a suggestion declined; the key carries the name on the card.
       const merchant = id.slice(CUSTOM_RULE_PREFIX.length).trim();
       if (!merchant || merchant.length > 120) continue;
-      const c = r.custom as { name?: unknown } | undefined;
+      const c = r.custom as { name?: unknown; irregular?: unknown } | undefined;
       if (c && typeof c === "object") {
         const name = typeof c.name === "string" && c.name.trim() ? c.name.trim().slice(0, 80) : merchant;
         const amt = typeof r.amount === "number" && Number.isFinite(r.amount) && r.amount > 0 && r.amount < 100000
           ? Math.round(r.amount * 100) / 100
           : null;
-        out[id] = { custom: { name, merchant }, ...(r.off === true ? { off: true } : {}), ...(amt != null ? { amount: amt } : {}), ...(alias ? { alias } : {}) };
+        out[id] = {
+          custom: { name, merchant, ...(c.irregular === true ? { irregular: true } : {}) },
+          ...(r.off === true ? { off: true } : {}),
+          ...(amt != null ? { amount: amt } : {}),
+          ...(alias ? { alias } : {}),
+          ...(skip ? { skipCycle: skip } : {}),
+        };
       } else if (r.dismissed === true) {
         out[id] = { dismissed: true };
       }
@@ -38,8 +46,8 @@ export function normalizeRegularChargeOverrides(input: unknown): RegularChargeOv
     const amount = typeof r.amount === "number" && Number.isFinite(r.amount) && r.amount > 0 && r.amount < 100000
       ? Math.round(r.amount * 100) / 100
       : null;
-    if (r.off === true || amount != null || alias) {
-      out[id] = { ...(r.off === true ? { off: true } : {}), ...(amount != null ? { amount } : {}), ...(alias ? { alias } : {}) };
+    if (r.off === true || amount != null || alias || skip) {
+      out[id] = { ...(r.off === true ? { off: true } : {}), ...(amount != null ? { amount } : {}), ...(alias ? { alias } : {}), ...(skip ? { skipCycle: skip } : {}) };
     }
   }
   return out;

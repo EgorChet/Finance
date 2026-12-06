@@ -82,6 +82,10 @@
                 <span class="tx-sheet-action-title">{{ t("It's a hold — less will be charged") }}</span>
                 <span class="tx-sheet-action-hint">{{ t("EV Edge, Pango and the like block an amount but charge less or nothing") }}</span>
               </button>
+              <button v-if="canMakeRegular(sheetRow.tx)" type="button" class="tx-sheet-action" @click="openRegular">
+                <span class="tx-sheet-action-title">{{ t("Make regular") }}</span>
+                <span class="tx-sheet-action-hint">{{ t("Set aside every cycle until it comes, like nails or a haircut") }}</span>
+              </button>
               <button v-if="excludeable" type="button" class="tx-sheet-action" @click="runSheet('exclude')">
                 <span class="tx-sheet-action-title">{{ t("Exclude from spending") }}</span>
                 <span class="tx-sheet-action-hint">{{ t("Not a real expense, e.g. a transfer or a refund pair") }}</span>
@@ -131,6 +135,21 @@
       <template v-if="holdRow" #footer>
         <button type="button" class="btn btn-primary" :disabled="holdSaving || holdAmount >= holdRow.tx.charge_amount" @click="saveHold">
           {{ holdSaving ? t("Saving…") : t("Save") }}
+        </button>
+      </template>
+    </BottomSheet>
+
+    <BottomSheet :open="!!regularRow" :title="regularRow ? regularRow.merchant : ''" @close="regularRow = null">
+      <template v-if="regularRow">
+        <p class="tx-cat-meta">
+          {{ regularExisting ? t("Already on your regular bills. Saving changes the amount.") : t("Set aside every cycle until it comes. If it comes, it is charged as usual; if you skip a month, release it under Budget → Bills on your card.") }}
+        </p>
+        <SheetAmountInput v-model="regularAmount" :label="t('Set aside each cycle')" placeholder="0" />
+        <p v-if="regularError" class="tx-cat-error">{{ regularError }}</p>
+      </template>
+      <template v-if="regularRow" #footer>
+        <button type="button" class="btn btn-primary" :disabled="regularSaving || !regularLoaded || !(regularAmount > 0)" @click="saveRegular">
+          {{ regularSaving ? t("Saving…") : t("Save") }}
         </button>
       </template>
     </BottomSheet>
@@ -205,10 +224,11 @@ import { isBitTransfer, saveChargeCategory } from "@/shared/composables/useCharg
 import { effectiveSpend } from "@/shared/utils/transaction";
 import { transactionRowKey } from "@/shared/utils/transaction";
 import SheetAmountInput from "@/shared/components/SheetAmountInput.vue";
-import { addExclusion, removeAdjustment, removeExclusion, upsertAdjustment } from "@/shared/api/client";
+import { addExclusion, fetchRegularCharges, removeAdjustment, removeExclusion, saveRegularCharges, upsertAdjustment } from "@/shared/api/client";
+import { customRuleKey, type RegularChargeOverrides } from "@core/spending/regularCharges";
 import { useAuthStore } from "@/shared/stores/auth";
 import { useAdjustmentsDataStore, useExclusionsDataStore } from "@/shared/stores/viewData";
-import { invalidateSpendingDataCaches } from "@/shared/stores/invalidateCaches";
+import { invalidateAllDataCaches, invalidateSpendingDataCaches } from "@/shared/stores/invalidateCaches";
 import { emitSpendingRefresh } from "@/features/spending/composables/useSpendingRefresh";
 import { transactionKey } from "@/shared/utils/transactionKey";
 import { HOLD_NOTE, isHold } from "@/shared/utils/holds";
@@ -477,6 +497,79 @@ async function saveHold() {
     holdError.value = friendlyError(e);
   } finally {
     holdSaving.value = false;
+  }
+}
+
+// ── Make regular: set the charge aside every cycle until it comes (like nails, a haircut) ──
+const regularRow = ref<TxRow | null>(null);
+const regularAmount = ref(0);
+const regularSaving = ref(false);
+const regularError = ref("");
+/** The bills already saved: a save replaces the whole list, so it must be read first and kept. */
+const regularOverrides = ref<RegularChargeOverrides>({});
+const regularLoaded = ref(false);
+const regularExisting = computed(() => !!regularRow.value && !!regularOverrides.value[customRuleKey(regularRow.value.tx.merchant_he)]?.custom);
+
+function canMakeRegular(tx: Transaction): boolean {
+  const auth = useAuthStore();
+  return props.adjustable && !auth.isDemo && auth.canEditBudget && tx.charge_amount > 0 && !!tx.merchant_he?.trim() && !isHold(tx);
+}
+
+async function openRegular() {
+  const row = sheetRow.value;
+  if (!row) return;
+  regularRow.value = row;
+  regularAmount.value = Math.round(row.tx.charge_amount);
+  regularError.value = "";
+  regularLoaded.value = false;
+  regularOverrides.value = {};
+  closeSheet();
+  try {
+    const res = await fetchRegularCharges(useAuthStore().token || undefined);
+    if (regularRow.value !== row) return;
+    regularOverrides.value = res.overrides ?? {};
+    regularLoaded.value = true;
+    const existing = regularOverrides.value[customRuleKey(row.tx.merchant_he)];
+    if (existing?.amount) regularAmount.value = existing.amount;
+  } catch (e) {
+    regularError.value = friendlyError(e);
+  }
+}
+
+async function saveRegular() {
+  const row = regularRow.value;
+  if (!row || regularSaving.value || !regularLoaded.value) return;
+  const key = customRuleKey(row.tx.merchant_he);
+  const before = regularOverrides.value;
+  const amount = Math.round(regularAmount.value * 100) / 100;
+  if (!(amount > 0)) return;
+  // Keeps a name, hand-set alias or skip the bill already has; turning it on again clears "off".
+  const { off: _off, ...kept } = before[key] ?? {};
+  const next: RegularChargeOverrides = {
+    ...before,
+    [key]: { ...kept, custom: { name: row.merchant, merchant: row.tx.merchant_he.trim(), irregular: true }, amount },
+  };
+  const token = useAuthStore().token || undefined;
+  regularSaving.value = true;
+  regularError.value = "";
+  try {
+    await saveRegularCharges(next, token);
+    regularRow.value = null;
+    invalidateAllDataCaches();
+    emitSpendingRefresh();
+    showToast(t("{name} is now a regular bill: {amount} set aside each cycle", { name: row.merchant, amount: formatIls(amount) }), {
+      label: t("Undo"),
+      run: () => {
+        void saveRegularCharges(before, token).then(() => {
+          invalidateAllDataCaches();
+          emitSpendingRefresh();
+        });
+      },
+    });
+  } catch (e) {
+    regularError.value = friendlyError(e);
+  } finally {
+    regularSaving.value = false;
   }
 }
 

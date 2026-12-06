@@ -44,6 +44,8 @@ export interface RegularChargeRule {
   earlyWindowDays?: number;
   /** No fixed rhythm (hairdresser, nails): set aside every cycle until it comes. */
   irregular?: boolean;
+  /** Start date (YYYY-MM-DD) of the one cycle in which nothing is set aside for this bill. */
+  skipCycle?: string;
   /** Used until there's history, or when you set an amount by hand. */
   defaultAmount: number;
   estimate: RegularChargeEstimate;
@@ -53,8 +55,10 @@ export interface RegularChargeOverride {
   off?: boolean;
   /** Fixed amount instead of the estimate. */
   amount?: number | null;
-  /** A bill you confirmed from a suggestion (key "custom:<name on the card>"). */
-  custom?: { name: string; merchant: string };
+  /** A bill you confirmed from a suggestion or made regular yourself (key "custom:<name on the card>"). */
+  custom?: { name: string; merchant: string; /** Set aside every cycle until it comes, like nails. */ irregular?: boolean };
+  /** Start date of the one cycle you released this bill for ("skip this cycle"); an old date does nothing. */
+  skipCycle?: string;
   /** A suggestion you declined — not asked again. */
   dismissed?: boolean;
   /** A name for this bill's charges, shown instead of the bank's wording (e.g. "Barber"). */
@@ -106,6 +110,7 @@ export function allRegularCharges(overrides?: RegularChargeOverrides | null): Re
       pattern: new RegExp(merchant.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
       merchant,
       everyMonths: 1,
+      ...(o.custom.irregular ? { irregular: true } : {}),
       defaultAmount: 0,
       estimate: "median",
     });
@@ -117,7 +122,9 @@ export function allRegularCharges(overrides?: RegularChargeOverrides | null): Re
 export function resolveRegularCharges(overrides?: RegularChargeOverrides | null): RegularChargeRule[] {
   return allRegularCharges(overrides).filter((r) => !overrides?.[r.id]?.off).map((r) => {
     const amount = overrides?.[r.id]?.amount;
-    return amount != null && amount > 0 ? { ...r, defaultAmount: amount, fixedAmount: true } as RegularChargeRule & { fixedAmount: true } : r;
+    const skipCycle = overrides?.[r.id]?.skipCycle;
+    const base = skipCycle ? { ...r, skipCycle } : r;
+    return amount != null && amount > 0 ? { ...base, defaultAmount: amount, fixedAmount: true } as RegularChargeRule & { fixedAmount: true } : base;
   });
 }
 
@@ -153,9 +160,10 @@ export interface RegularChargeStatus {
   everyMonths: 1 | 2;
   /**
    * posted = came this cycle; due = expected this cycle (set aside); later = next cycle or after;
-   * missed = more than 14 days late, released; unknown = never seen on the card yet.
+   * missed = more than 14 days late, released; skipped = you released it for this cycle;
+   * unknown = never seen on the card yet.
    */
-  state: "posted" | "due" | "later" | "missed" | "unknown";
+  state: "posted" | "due" | "later" | "missed" | "skipped" | "unknown";
   /** Real amount when posted, otherwise the estimate. */
   amount: number;
   /** YYYY-MM-DD: when it posted, or the expected date. */
@@ -278,6 +286,11 @@ export function regularChargesForCycle(
       return { ...base, state: "posted" as const, amount, date, late: false, basis: "charged" };
     }
     const past = postings(mine.filter((tx) => tx.date.slice(0, 10) < cycleStart));
+    // Released by hand for this cycle only: nothing is set aside; if it does come, it is charged (posted above).
+    if (rule.skipCycle === cycleStart) {
+      const est = estimateAmount(rule, past, null);
+      return { ...base, state: "skipped" as const, amount: est.amount, date: null, late: false, basis: est.basis };
+    }
     if (rule.irregular) {
       const est = estimateAmount(rule, past, null);
       return { ...base, state: "due" as const, amount: est.amount, date: null, late: false, basis: est.basis };

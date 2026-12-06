@@ -70,6 +70,13 @@
           <span>{{ t("Set aside each cycle") }}</span>
           <ToggleSwitch v-model="editing.on" />
         </label>
+        <label v-if="editing.on && canSkip" class="sheet-toggle-row">
+          <span class="sheet-toggle-text">
+            {{ t("Skip this cycle") }}
+            <small>{{ t("Release the money until the next cycle. If it comes anyway, it is just charged.") }}</small>
+          </span>
+          <ToggleSwitch v-model="editing.skip" />
+        </label>
         <SheetAmountInput
           v-model="editing.amount"
           label="Amount"
@@ -158,7 +165,7 @@ const cycleTxs = ref<Transaction[]>([]);
 const cycle = ref<{ start: string; end: string; today: string } | null>(null);
 const saving = ref(false);
 const error = ref("");
-const editing = ref<{ id: string; on: boolean; amount: number; alias: string } | null>(null);
+const editing = ref<{ id: string; on: boolean; amount: number; alias: string; skip: boolean } | null>(null);
 const configured = ref<ConfiguredCharge[]>([]);
 const budget = ref<number | null>(null);
 
@@ -211,7 +218,9 @@ const statuses = computed((): Map<string, RegularChargeStatus> => {
   if (!cycle.value) return new Map();
   const amountsOnly: RegularChargeOverrides = {};
   for (const [id, o] of Object.entries(overrides.value)) {
-    if (o.amount || o.custom) amountsOnly[id] = { ...(o.custom ? { custom: o.custom } : {}), ...(o.amount ? { amount: o.amount } : {}) };
+    if (o.amount || o.custom || o.skipCycle) {
+      amountsOnly[id] = { ...(o.custom ? { custom: o.custom } : {}), ...(o.amount ? { amount: o.amount } : {}), ...(o.skipCycle ? { skipCycle: o.skipCycle } : {}) };
+    }
   }
   const list = regularChargesForCycle(
     resolveRegularCharges(amountsOnly),
@@ -246,7 +255,9 @@ const rows = computed(() =>
       pill = { label: t("Next cycle"), cls: "ended" };
       when = t("next ≈ {date}", { date: shortDate(s.date) });
     }
-    else if (s?.state === "missed") {
+    else if (s?.state === "skipped") {
+      pill = { label: t("Skipped this cycle"), cls: "ended" };
+    } else if (s?.state === "missed") {
       pill = { label: t("Didn't come · released"), cls: "ended" };
       if (s.date) when = t("was due {date}", { date: shortDate(s.date) });
     } else if (s?.state === "unknown" && !s.date) {
@@ -301,10 +312,18 @@ const editingEstimate = computed(() => {
   return s?.amount ?? rule.defaultAmount;
 });
 
+/** Skipping makes sense while the bill is waiting to be charged this cycle (or already skipped). */
+const canSkip = computed(() => {
+  const e = editing.value;
+  if (!e || !cycle.value) return false;
+  const st = statuses.value.get(e.id)?.state;
+  return st === "due" || st === "skipped" || e.skip;
+});
+
 function startEdit(id: string) {
   error.value = "";
   const o = overrides.value[id] ?? {};
-  editing.value = { id, on: !o.off, amount: o.amount ?? 0, alias: o.alias ?? "" };
+  editing.value = { id, on: !o.off, amount: o.amount ?? 0, alias: o.alias ?? "", skip: !!cycle.value && o.skipCycle === cycle.value.start };
 }
 
 async function saveEdit() {
@@ -315,8 +334,10 @@ async function saveEdit() {
   // A confirmed bill keeps its entry (that entry is what makes it a bill).
   const custom = overrides.value[e.id]?.custom;
   const alias = e.alias.trim();
-  if (e.on && amount == null && !custom && !alias) delete next[e.id];
-  else next[e.id] = { ...(custom ? { custom } : {}), ...(e.on ? {} : { off: true }), ...(amount != null ? { amount } : {}), ...(alias ? { alias } : {}) };
+  // "Skip this cycle" only holds for the cycle that is open now; saving always drops an old one.
+  const skipCycle = e.skip && cycle.value ? cycle.value.start : null;
+  if (e.on && amount == null && !custom && !alias && !skipCycle) delete next[e.id];
+  else next[e.id] = { ...(custom ? { custom } : {}), ...(e.on ? {} : { off: true }), ...(amount != null ? { amount } : {}), ...(alias ? { alias } : {}), ...(skipCycle ? { skipCycle } : {}) };
   saving.value = true;
   error.value = "";
   try {
