@@ -226,6 +226,50 @@ def test_detect_currency_il_country_suffix():
     assert detect_currency("Some Shop IL", 50, None) == "ILS"
 
 
+def test_detect_currency_wizz_malta_eur():
+    assert detect_currency("Wizz Air Malta Eur - Valletta MT", 299.96, None) == "EUR"
+    assert detect_currency("WIZZ AIR MALTA EUR - VALLETTA MT", 299.32, None) == "EUR"
+
+
+def test_detect_currency_agoda_berlin_de():
+    assert detect_currency("agoda.com Berlin DE", 400.32, None) == "EUR"
+
+
+def test_detect_currency_malta_suffix_is_eur():
+    assert detect_currency("Some Cafe Valletta MT", 12.5, None) == "EUR"
+
+
+@patch("fx.get_rate_to_ils", return_value=4.0)
+def test_pending_wizz_eur_not_ils_face_amount(_mock):
+    """Wizz pending face amount is EUR — must not show as ~₪299."""
+    charge, currency, estimated = resolve_charge_ils(
+        299.96,
+        None,
+        "Wizz Air Malta Eur - Valletta MT",
+        "עסקה בקליטה",
+        tx_date=date(2026, 12, 1),
+    )
+    assert currency == "EUR"
+    assert estimated is True
+    assert charge == round(299.96 * 4.0, 2)
+
+
+@patch("fx.get_rate_to_ils", return_value=4.0)
+def test_pending_agoda_de_ignores_ils_bucket(_mock):
+    """ILS pending bucket must not override Agoda Berlin DE (EUR)."""
+    charge, currency, estimated = resolve_charge_ils(
+        400.32,
+        None,
+        "agoda.com Berlin DE",
+        "עסקה בקליטה",
+        tx_date=date(2026, 12, 1),
+        explicit_currency="ILS",
+    )
+    assert currency == "EUR"
+    assert estimated is True
+    assert charge == round(400.32 * 4.0, 2)
+
+
 def test_pending_apple_ils_subscription_not_usd():
     """Israeli App Store bills in ₪ — pending 39.90 must not be treated as $39.90."""
     charge, currency, estimated = resolve_charge_ils(

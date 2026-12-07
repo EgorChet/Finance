@@ -7,10 +7,17 @@ const COUNTRY_SUFFIX = /\s([A-Z]{2})\s*$/;
 const USD_MERCHANT =
   /OPENAI|CURSOR|GROK|\bXAI\b|AWS\s|APPLE\.COM|MIDJOURNEY|AIRBNB|GOOGLE|GITHUB|MICROSOFT|NETFLIX|SPOTIFY|TRIP\.COM|AIRALO|OMIO|BOUNCE|FILTERLY|SPECIALSCOMEDY|yollacalls|CONCERTPLACE|BANDCAMP|economybookings|TradeInn|Farfetch|HOTEL & RESORTS|DRIVALIA|SKIS ROSSIGNOL|EL AL \d|AEROHANDLING/i;
 const EUR_MERCHANT =
-  /\b(SRL|SPA|OOD|EOOD|GMBH|TERMINI|ROMA|MILANO|AUTOGRILL|UBR\*|AVIS|ZARA|COS|UNIQLO|POLENE|VIvat|PAUL AIRPORT|DEDEM SPA|PIERLUIGI|SUMUP|MANGO ROMA)\b/i;
+  /\b(WIZZ|SRL|SPA|OOD|EOOD|GMBH|TERMINI|ROMA|MILANO|AUTOGRILL|UBR\*|AVIS|ZARA|COS|UNIQLO|POLENE|VIvat|PAUL AIRPORT|DEDEM SPA|PIERLUIGI|SUMUP|MANGO ROMA)\b/i;
+/** Explicit "EUR"/"Eur" in the merchant string (e.g. Wizz Air Malta Eur). */
+const EUR_TOKEN = /\bEUR\b/i;
 const BGN_MERCHANT = /\b(EOOD|OOD|BALGARIYA|BURGAS|BULGARIA|AMREST KOFI)\b/i;
 const ILS_MERCHANT = /\bBIT\b/i;
 const APPLE_MERCHANT = /APPLE\.COM|ITUNES/i;
+/** Eurozone (+ euro-using) ISO country suffixes on Leumi merchant lines. */
+const EUR_COUNTRIES = new Set([
+  "AT", "BE", "CY", "DE", "EE", "ES", "FI", "FR", "GR", "HR",
+  "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PT", "SI", "SK",
+]);
 
 function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
@@ -74,16 +81,34 @@ export function detectCurrency(
     if (cc === "IL") return "ILS";
     if (cc === "US") return "USD";
     if (cc === "PL") return "PLN";
-    if (["DE", "FR", "IT", "ES", "NL", "AT", "BE", "PT", "GR"].includes(cc)) return "EUR";
+    if (EUR_COUNTRIES.has(cc)) return "EUR";
     if (cc === "GB") return "GBP";
     if (cc === "BG") return "BGN";
     if (cc === "AM") return "AMD";
   }
 
   if (BGN_MERCHANT.test(merchant)) return "BGN";
-  if (EUR_MERCHANT.test(merchant)) return "EUR";
+  if (EUR_MERCHANT.test(merchant) || EUR_TOKEN.test(merchant)) return "EUR";
 
   return "ILS";
+}
+
+/**
+ * Header ILS totals are often a *sum* of pending local lines. That bucket must not
+ * override a clearly European merchant (Wizz/Agoda DE/MT/Eur) — only USD-family
+ * merchants (CURSOR/Apple) still trust the ₪-only pending bucket.
+ */
+export function refinePendingExplicitCurrency(
+  merchant: string,
+  amount: number,
+  explicitCurrency?: string | null,
+): string | null | undefined {
+  if (explicitCurrency == null || explicitCurrency === "") return explicitCurrency;
+  if (explicitCurrency !== "ILS") return explicitCurrency;
+  const detected = detectCurrency(merchant, amount, null, null);
+  if (detected === "ILS") return "ILS";
+  if (USD_MERCHANT.test(merchant) || APPLE_MERCHANT.test(merchant)) return "ILS";
+  return null;
 }
 
 export function pendingCurrencyForAmount(
@@ -382,7 +407,8 @@ export function resolveChargeIls(
 
   // Pending — column 3 not final; header currency wins when present.
   if (pending) {
-    const currency = explicitCurrency ?? detectCurrency(merchant, amount, null, null);
+    const refined = refinePendingExplicitCurrency(merchant, amount, explicitCurrency);
+    const currency = refined ?? detectCurrency(merchant, amount, null, null);
     if (currency === "ILS") {
       return { chargeAmount: roundMoney(amount), originalCurrency: "ILS", estimated: true };
     }
