@@ -332,12 +332,12 @@ const subline = computed(() => {
   return `${p.buffer > 0 ? t("{amount} under plan", { amount }) : t("{amount} over plan", { amount })} · ${days}`;
 });
 
-/** Under "Budget was …": just the latest statement total, in a quieter line. */
+/** Under "Budget was …": statement charges only (incl. pending) — just the amount. */
 const overBudgetStatementLine = computed(() => {
   if (shown.value.moneyLeft >= 0) return "";
   const total = props.lastStatementTotal;
   if (total == null || !(total > 0)) return "";
-  return t("Last statement {amount}", { amount: whole(total) });
+  return whole(total);
 });
 
 const billRows = computed(() =>
