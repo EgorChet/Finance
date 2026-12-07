@@ -8,6 +8,7 @@
       :everyday-enabled="everydayBreakdownEnabled"
       :date-title="dateTitle"
       :date-sub="dateSub"
+      :last-statement-total="lastStatementTotal"
       @everyday="openEverydayBreakdown"
     />
 
@@ -167,6 +168,8 @@ const props = withDefaults(
     livingBudgetPeriodLabel?: string | null;
     /** This month's extra money, each addition separately. */
     budgetExtras?: { extra: number; note?: string }[];
+    /** Latest bank statement total — under "Budget was …" when over budget. */
+    lastStatementTotal?: number | null;
   }>(),
   {
     retrospective: false,
@@ -176,6 +179,7 @@ const props = withDefaults(
     hideLivingBudget: false,
     livingBudgetPeriodLabel: null,
     budgetExtras: () => [],
+    lastStatementTotal: null,
   },
 );
 
