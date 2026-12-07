@@ -5,7 +5,9 @@ import { getRateToIls } from "./fxRates.js";
 const HEBREW = /[\u0590-\u05FF]/;
 const COUNTRY_SUFFIX = /\s([A-Z]{2})\s*$/;
 const USD_MERCHANT =
-  /OPENAI|CURSOR|GROK|\bXAI\b|AWS\s|APPLE\.COM|MIDJOURNEY|AIRBNB|GOOGLE|GITHUB|MICROSOFT|NETFLIX|SPOTIFY|TRIP\.COM|AIRALO|OMIO|BOUNCE|FILTERLY|SPECIALSCOMEDY|yollacalls|CONCERTPLACE|BANDCAMP|economybookings|TradeInn|Farfetch|HOTEL & RESORTS|DRIVALIA|SKIS ROSSIGNOL|EL AL \d|AEROHANDLING/i;
+  /OPENAI|CURSOR|GROK|\bXAI\b|ANTHROPIC|CLAUDE\.AI|AWS\s|APPLE\.COM|MIDJOURNEY|AIRBNB|GOOGLE|GITHUB|MICROSOFT|NETFLIX|SPOTIFY|TRIP\.COM|AIRALO|OMIO|BOUNCE|FILTERLY|SPECIALSCOMEDY|yollacalls|CONCERTPLACE|BANDCAMP|economybookings|TradeInn|Farfetch|HOTEL & RESORTS|DRIVALIA|SKIS ROSSIGNOL|EL AL \d|AEROHANDLING/i;
+/** US-tagged merchants that often bill Israeli cards in ₪ (local tiers). */
+const LOCAL_USD_MERCHANT = /APPLE\.COM|ITUNES|ANTHROPIC|CLAUDE\.AI/i;
 const EUR_MERCHANT =
   /\b(WIZZ|SRL|SPA|OOD|EOOD|GMBH|TERMINI|ROMA|MILANO|AUTOGRILL|UBR\*|AVIS|ZARA|COS|UNIQLO|POLENE|VIvat|PAUL AIRPORT|DEDEM SPA|PIERLUIGI|SUMUP|MANGO ROMA)\b/i;
 /** Explicit "EUR"/"Eur" in the merchant string (e.g. Wizz Air Malta Eur). */
@@ -72,7 +74,8 @@ export function detectCurrency(
     if (inferred) return inferred;
   }
 
-  if (APPLE_MERCHANT.test(merchant) && looksLikeIlsPrice(amount)) return "ILS";
+  // Claude/Apple often show a US suffix but charge Israeli ₪ tiers (.00 / .90).
+  if (LOCAL_USD_MERCHANT.test(merchant) && looksLikeIlsPrice(amount)) return "ILS";
 
   if (USD_MERCHANT.test(merchant)) return "USD";
 

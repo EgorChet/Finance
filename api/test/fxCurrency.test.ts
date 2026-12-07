@@ -30,6 +30,26 @@ test("ILS pending bucket still wins for CURSOR", () => {
   );
 });
 
+test("Anthropic Israeli ₪59 is ILS, not USD", () => {
+  assert.equal(detectCurrency("ANTHROPIC Claude.ai US", 59, null), "ILS");
+  assert.equal(detectCurrency("ANTHROPIC US", 59.0, null), "ILS");
+  assert.equal(refinePendingExplicitCurrency("ANTHROPIC US", 59, "ILS"), "ILS");
+});
+
+test("pending Anthropic ₪ stays shekels, not ~$→₪", () => {
+  const resolved = resolveChargeIls(
+    59,
+    null,
+    "ANTHROPIC US",
+    "עסקה בקליטה",
+    "2026-12-07",
+    "ILS",
+  );
+  assert.equal(resolved.originalCurrency, "ILS");
+  assert.equal(resolved.chargeAmount, 59);
+  assert.equal(resolved.estimated, true);
+});
+
 test("pending Wizz keeps EUR as original currency", () => {
   const resolved = resolveChargeIls(
     299.96,
