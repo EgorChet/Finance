@@ -59,3 +59,5 @@ jobs:
           timeout: 900000
           error_count: 30
           reporting_interval: 10000
+
+# notification settings test — no functional change
