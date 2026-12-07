@@ -31,7 +31,9 @@ const BUNDLED_LOGOS = new Set([
   "cellcom.co.il",
   "cos.com",
   "delek.co.il",
+  "agoda.com",
   "drivalia.com",
+  "economybookings.com",
   "elal.com",
   "evedge.co.il",
   "fix-vaad",
@@ -105,6 +107,9 @@ const BRANDS: [RegExp, Mark][] = [
   [/drivalia/i, { text: "D", bg: "#E6007E", domain: "drivalia.com" }],
   [/\bel al\b|אל על/i, { text: "ELAL", bg: "#0B2D6B", domain: "elal.com" }],
   [/wizz\s*air|wizzair/i, { text: "W", bg: "#C6007E", domain: "wizzair.com" }],
+  [/agoda/i, { text: "a", bg: "#FFFFFF", fg: "#595A5A", domain: "agoda.com" }],
+  // economybookings.com ≠ Booking.com — match first.
+  [/economybookings/i, { text: "EB", bg: "#1F5DA0", domain: "economybookings.com" }],
   [/^ING\b/, { text: "ING", bg: "#FF6200", domain: "ing.com" }],
   [/\bCOS\b/, { text: "C", bg: "#000000", domain: "cos.com" }],
   [/skims/i, { text: "S", bg: "#B89A82" }],
@@ -187,7 +192,7 @@ const BRANDS: [RegExp, Mark][] = [
   [/\bpaz\b|^פז /i, { text: "פז", bg: "#FFD100", fg: "#1A1A1A", domain: "paz.co.il" }],
   [/delek|^דלק /i, { text: "D", bg: "#E30613", domain: "delek.co.il" }],
   [/sonol|סונול/i, { text: "S", bg: "#FFD200", fg: "#1A1A1A", domain: "sonol.co.il" }],
-  [/booking/i, { icon: "bookingdotcom" }],
+  [/\bbooking\.com\b/i, { icon: "bookingdotcom" }],
   // Money, health, insurance
   [/paybox|פייבוקס/i, { text: "P", bg: "#00B1EB", domain: "payboxapp.com" }],
   [/\bbit\b/i, { text: "bit", bg: "#00A99D", domain: "bitpay.co.il" }],
