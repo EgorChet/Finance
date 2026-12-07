@@ -38,23 +38,17 @@
           <span class="tx-row-body">
             <span class="tx-row-top">
               <span class="tx-row-merchant">{{ row.merchant }}</span>
-              <span
-                class="tx-row-amount"
-                :class="{
-                  'tx-row-amount--refund': row.tx.charge_amount < 0,
-                  'tx-row-amount--stack': actingKey !== row.key && !!row.amountParts.secondary,
-                }"
-              >
-                <template v-if="actingKey === row.key">…</template>
-                <template v-else>
-                  <span class="tx-amount-primary">{{ row.amountParts.primary }}</span>
-                  <span v-if="row.amountParts.secondary" class="tx-amount-secondary">{{ row.amountParts.secondary }}</span>
-                </template>
+              <span class="tx-row-amount" :class="{ 'tx-row-amount--refund': row.tx.charge_amount < 0 }">
+                {{ actingKey === row.key ? "…" : row.amountParts.primary }}
               </span>
             </span>
             <span class="tx-row-meta">
               <span class="tx-row-meta-text">{{ row.metaLabel }}</span>
               <span v-if="row.reimbursementLabel" class="tx-row-reimbursement">{{ row.reimbursementLabel }}</span>
+              <span
+                v-else-if="actingKey !== row.key && row.amountParts.secondary"
+                class="tx-amount-secondary"
+              >{{ row.amountParts.secondary }}</span>
             </span>
           </span>
         </component>

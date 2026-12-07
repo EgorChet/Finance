@@ -857,26 +857,25 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.tx-row-amount--stack {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.08rem;
-  line-height: 1.15;
-}
-
 .tx-amount-secondary {
-  font-size: 0.72em;
+  flex: none;
+  font-size: 0.8rem;
   font-weight: 550;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .tx-row-amount--refund {
   color: var(--success);
 }
 
-.tx-row-amount--refund .tx-amount-secondary {
-  color: color-mix(in srgb, var(--success) 70%, var(--text-muted));
+.tx-row-amount--stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.08rem;
+  line-height: 1.15;
 }
 
 .tx-row-meta-text {
@@ -2955,10 +2954,20 @@ html.sheet-editor-open body {
 
 .tx-row-mobile .tx-row-meta {
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
   gap: 0.5rem;
   font-size: 0.8rem;
   color: var(--text-muted);
+}
+
+.tx-row-mobile .tx-row-meta-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.tx-row-mobile .tx-amount-secondary {
+  margin-left: auto;
 }
 
 /* ── Find transactions ── */
