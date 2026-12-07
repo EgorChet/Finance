@@ -136,6 +136,7 @@ const props = defineProps<{
   totalSpent: number;
   expandedKeys: string[];
   statementBilling?: string | null;
+  cycleStart?: string | null;
   excludeable?: boolean;
   adjustable?: boolean;
   excludingKey?: string | null;
@@ -165,6 +166,7 @@ const listProps = computed(() => ({
   title: "Charges",
   showCategory: false,
   statementBilling: props.statementBilling,
+  cycleStart: props.cycleStart,
   excludeable: props.excludeable,
   adjustable: props.adjustable,
   excludingKey: props.excludingKey,

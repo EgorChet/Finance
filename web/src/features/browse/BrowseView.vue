@@ -91,6 +91,7 @@
           title=""
           show-category
           :default-limit="100"
+          :cycle-start="period === 'cycle' ? periodFrom : null"
           :excludeable="!auth.readOnly"
           :adjustable="!auth.readOnly"
           :excluding-key="excludingKey"
