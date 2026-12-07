@@ -72,7 +72,7 @@ const BUNDLED_LOGOS = new Set([
   "pluxee.co.il",
   "roladin.co.il",
   "rosemarine",
-  "rossmann.de",
+  "rosmanmarket.co.il",
   "shein.com",
   "shufersal.co.il",
   "sonol.co.il",
@@ -143,7 +143,7 @@ const BRANDS: [RegExp, Mark][] = [
   [/super-?pharm|סופר פארם/i, { text: "SP", bg: "#E4002B", domain: "super-pharm.co.il" }],
   [/good ?pharm|גוד פארם/i, { text: "GP", bg: "#6CB33F", domain: "good-pharm.co.il" }],
   [/be\s*pharm|בי\s*פארם|piano city|פיאנו/i, { text: "Be", bg: "#DC1B34", domain: "be-pharm" }],
-  [/רוסמן|rossmann/i, { text: "R", bg: "#C3002D", domain: "rossmann.de" }],
+  [/רוסמן|rosman\s*market|rosmanmarket/i, { text: "R", bg: "#212121", fg: "#FBED1D", domain: "rosmanmarket.co.il" }],
   [/iherb/i, { text: "iH", bg: "#458500", domain: "iherb.com" }],
   // Home & shopping
   [/ikea|איקאה/i, { icon: "ikea" }],

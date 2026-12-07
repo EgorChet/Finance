@@ -11,7 +11,7 @@ export const RU_MERCHANT_NAMES: Record<string, string> = {
   "Super-Pharm": "Супер-Фарм",
   "Good Pharm": "Гуд Фарм",
   "Be Pharm": "Би Фарм",
-  Rossmann: "Россманн",
+  "Rosman Market": "Росман Маркет",
   Benedict: "Бенедикт",
   Roladin: "Роладин",
   Aroma: "Арома",
