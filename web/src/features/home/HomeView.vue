@@ -92,7 +92,8 @@ import SummaryMetrics from "@/features/spending/components/SummaryMetrics.vue";
 import TransactionList from "@/shared/components/TransactionList.vue";
 import BitSortCard from "@/features/merchants/BitSortCard.vue";
 import { useReviewDataStore } from "@/features/merchants/stores/reviewData";
-import { formatIlsWhole } from "@/shared/utils/format";
+import { formatIlsWhole, roundMoney } from "@/shared/utils/format";
+import { effectiveSpend } from "@/shared/utils/transaction";
 import { isBitTransfer } from "@/shared/composables/useChargeCategory";
 import { onSpendingRefresh } from "@/features/spending/composables/useSpendingRefresh";
 import { useAuthStore } from "@/shared/stores/auth";
@@ -101,7 +102,7 @@ import { goToSignIn } from "@/features/auth/utils/signIn";
 import type { MonthItem, SpendingReport, Transaction } from "@/shared/types";
 import { referenceDate } from "@/shared/utils/appDate";
 import { computeLiveBudgetPlan } from "@/features/spending/utils/paceHealth";
-import type { RegularChargeOverrides } from "@core/spending/regularCharges";
+import { PREVIEW_REGULAR_NOTE, type RegularChargeOverrides } from "@core/spending/regularCharges";
 import { suggestRegularCharges } from "@core/spending/regularSuggestions";
 import MonthEstimateSheet from "@/features/household/components/MonthEstimateSheet.vue";
 import { invalidateAllDataCaches } from "@/shared/stores/invalidateCaches";
@@ -233,13 +234,25 @@ function planAt(ref: Date, extra: Transaction[] = []) {
 
 const summaryPlan = computed(() => planAt(refDate.value));
 
-/** Most recent bank statement total (final preferred over a mid-cycle partial). */
+/**
+ * Latest statement charges only (incl. pending on a partial) — not budget spent,
+ * not hand-added fixed charges. Prefer the open cycle's card report; else the
+ * newest summary row (partials allowed so pending is included).
+ */
 const lastStatementTotal = computed((): number | null => {
+  const txs = spendingReport.value?.transactions;
+  if (txs?.length) {
+    const total = roundMoney(
+      txs
+        .filter((t) => !t.notes?.startsWith("fixed_charge:") && !t.notes?.startsWith(PREVIEW_REGULAR_NOTE))
+        .reduce((s, t) => s + effectiveSpend(t), 0),
+    );
+    if (total > 0) return total;
+  }
   const rows = [...statementSummaries.value]
     .filter((r) => r.total > 0)
     .sort((a, b) => b.billing_date.localeCompare(a.billing_date));
-  if (!rows.length) return null;
-  return (rows.find((r) => !r.partial) ?? rows[0])!.total;
+  return rows[0]?.total ?? null;
 });
 
 const todayLabel = computed(() =>

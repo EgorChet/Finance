@@ -509,7 +509,6 @@ export const RU: Record<string, string> = {
   "Edit budget ›": "Изменить бюджет ›",
   "You can spend {amount} per day": "Можно тратить {amount} в день",
   "Budget was {amount}": "Бюджет был {amount}",
-  "Last statement {amount}": "Последняя выписка {amount}",
   "of {amount}": "из {amount}",
   "{n} {n|day|days} left": "{n|остался|осталось|осталось} {n} {n|день|дня|дней}",
   "{amount} short ›": "не хватает {amount} ›",
