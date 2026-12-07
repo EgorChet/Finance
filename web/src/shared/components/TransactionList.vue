@@ -225,7 +225,7 @@
 </template>
 
 <script setup lang="ts">
-import { catName, dateTag, t, t as i18n, tr } from "@/shared/i18n";
+import { catName, dateTag, t, t as i18n } from "@/shared/i18n";
 import { computed, ref, watch } from "vue";
 import type { Transaction } from "@/shared/types";
 import { chargeAmountParts, formatChargeAmount, formatIls, formatIlsWhole, formatTransactionDate, monthLabelFromIso } from "@/shared/utils/format";
@@ -418,7 +418,7 @@ function rowMeta(t: Transaction): string {
   const parts: string[] = [];
   if (sortKey.value !== "date") parts.push(formatTransactionDate(t.date));
   if (props.showCategory) parts.push(catName(t.category_en || "Uncategorized"));
-  const billMonth = tr(t.billing_month || props.statementBilling);
+  const billMonth = t.billing_month || props.statementBilling;
   // Entered by hand under Budget (Cibus, car loan, one-off charges): not from the card statement.
   if (t.notes?.startsWith("fixed_charge:")) {
     parts.push(i18n("added by you · not on the card"));
@@ -426,7 +426,15 @@ function rowMeta(t: Transaction): string {
   }
   if (props.cycleStart && t.date.slice(0, 10) < props.cycleStart && !t.notes?.startsWith("fixed_charge:")) {
     parts.push(i18n("bought before the cycle, charged in it"));
-  } else if (billMonth && monthLabelFromIso(t.date) !== billMonth) parts.push(i18n("billed {month}", { month: billMonth }));
+  } else if (
+    // In a single 10–10 cycle view every row is already that bill — Jan purchases in the
+    // Dec cycle are normal, not worth a "billed …" footnote.
+    !props.statementBilling &&
+    billMonth &&
+    monthLabelFromIso(t.date) !== billMonth
+  ) {
+    parts.push(i18n("billed {month}", { month: billMonth }));
+  }
   if (props.adjustable && !t.category_override && isBitTransfer(t)) parts.push(i18n("tap to say what it was for"));
   return parts.join(" · ");
 }
@@ -631,7 +639,9 @@ function runSheet(action: "adjust" | "exclude") {
 
 function formatChargeDate(tx: Transaction): string {
   const purchase = formatTransactionDate(tx.date);
-  const billMonth = tr(tx.billing_month || props.statementBilling);
+  // Same cycle view: the tab already names the bill — don't repeat it on every date.
+  if (props.statementBilling) return purchase;
+  const billMonth = tx.billing_month;
   if (!billMonth) return purchase;
   if (monthLabelFromIso(tx.date) === billMonth) return purchase;
   return `${purchase} · ${billMonth}`;
