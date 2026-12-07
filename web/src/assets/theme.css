@@ -881,13 +881,26 @@ body {
 .tx-sheet {
   width: 100%;
   max-width: 520px;
+  max-height: min(92dvh, 720px);
+  display: flex;
+  flex-direction: column;
   background: var(--surface);
   border-radius: 26px 26px 0 0;
   padding: 0.5rem 1rem max(1rem, env(safe-area-inset-bottom));
   box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.35);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* BottomSheet scrolls inside .bs-body; keep the shell from nesting scroll. */
+.tx-sheet.bs {
+  overflow: hidden;
 }
 
 .tx-sheet-grabber {
+  flex: none;
   width: 40px;
   height: 5px;
   border-radius: 999px;
@@ -896,6 +909,7 @@ body {
 }
 
 .tx-sheet-head {
+  flex: none;
   text-align: center;
   padding: 0 0.5rem 1rem;
 }
@@ -903,6 +917,29 @@ body {
 .tx-sheet-merchant {
   font-weight: 650;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Landscape phones: pin merchant name; only the actions scroll. */
+@media (max-height: 500px) {
+  .tx-actions-backdrop {
+    align-items: stretch;
+    padding-top: max(0.35rem, env(safe-area-inset-top));
+  }
+
+  .tx-actions-sheet {
+    max-height: none;
+    height: 100%;
+    border-radius: 18px 18px 0 0;
+    overflow: hidden;
+  }
+
+  .tx-actions-sheet .tx-sheet-actions {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
 }
 
 .tx-sheet-amount {
@@ -923,6 +960,7 @@ body {
 .tx-sheet-actions {
   display: grid;
   gap: 0.5rem;
+  min-height: 0;
 }
 
 .tx-sheet-action {
@@ -951,6 +989,7 @@ body {
 }
 
 .tx-sheet-cancel {
+  flex: none;
   width: 100%;
   margin-top: 0.6rem;
   background: transparent;
