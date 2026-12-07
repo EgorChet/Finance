@@ -1,6 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chargeAmountParts, formatChargeAmount } from "../../core/utils/format.js";
+import { chargeAmountParts, formatChargeAmount, formatIls } from "../../core/utils/format.js";
+
+test("whole shekels drop .00; agorot stay", () => {
+  assert.equal(formatIls(59), "₪59");
+  assert.equal(formatIls(59.0), "₪59");
+  assert.equal(formatIls(59.01), "₪59.01");
+  assert.equal(formatIls(1064.5), "₪1,064.50");
+});
+
+test("settled whole ILS charge has no .00", () => {
+  assert.equal(
+    formatChargeAmount({
+      amount: 59,
+      charge_amount: 59,
+      original_currency: "ILS",
+      charge_estimated: false,
+    }),
+    "₪59",
+  );
+});
 
 test("estimated foreign charge: FX primary, whole shekels as reference", () => {
   const tx = {
