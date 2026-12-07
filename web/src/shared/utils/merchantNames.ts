@@ -233,7 +233,7 @@ const CANONICAL: [RegExp, string][] = [
   [/aliexpress/i, "AliExpress"],
   // economybookings.com is a different company — match it before Booking.com.
   [/economybookings/i, "Economy Bookings"],
-  // Leumi often truncates to "Booking.c" (e.g. Hotel At Booking.c).
+  // Also match truncated "Booking.c" from statement/UI cutoffs.
   [/(?<![a-z])booking\.c(?:om)?\b/i, "Booking.com"],
   [/agoda/i, "Agoda"],
   [/trip\.com/i, "Trip.com"],

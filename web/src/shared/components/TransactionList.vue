@@ -54,8 +54,8 @@
     <!-- Rarely used actions live in a sheet that opens on tap, not on every row. -->
     <Teleport to="body">
       <Transition name="tx-sheet">
-        <div v-if="sheetRow" class="tx-sheet-backdrop" @click.self="closeSheet">
-          <div class="tx-sheet" role="dialog" aria-modal="true" :aria-label="sheetRow.merchant">
+        <div v-if="sheetRow" class="tx-sheet-backdrop tx-actions-backdrop" @click.self="closeSheet">
+          <div class="tx-sheet tx-actions-sheet" role="dialog" aria-modal="true" :aria-label="sheetRow.merchant">
             <div class="tx-sheet-grabber" aria-hidden="true" />
             <div class="tx-sheet-head">
               <div class="tx-sheet-merchant">{{ sheetRow.merchant }}</div>
