@@ -869,7 +869,7 @@ body {
   color: var(--success);
 }
 
-.tx-row-amount--refund .tx-amount-secondary {
+.tx-amount-secondary.tx-row-amount--refund {
   color: color-mix(in srgb, var(--success) 70%, var(--text-muted));
 }
 
@@ -2925,36 +2925,34 @@ html.sheet-editor-open body {
   line-height: 1;
 }
 
+/* One shared 2×2 grid so name/category use the same row gap as € / ~₪. */
 .tx-row-body {
   flex: 1;
   min-width: 0;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.tx-row-main {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.05rem;
-  line-height: 1.15;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  column-gap: 0.75rem;
+  row-gap: 0.05rem;
+  align-items: baseline;
 }
 
 .tx-row-mobile .tx-row-merchant {
+  grid-column: 1;
+  grid-row: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 0.98rem;
   font-weight: 600;
   line-height: 1.15;
 }
 
 .tx-row-mobile .tx-row-amount {
-  flex: none;
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
   font-size: 0.98rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -2962,17 +2960,29 @@ html.sheet-editor-open body {
 }
 
 .tx-row-mobile .tx-row-meta {
+  grid-column: 1;
+  grid-row: 2;
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
   margin-top: 0;
-  font-size: 0.78em;
+  font-size: 0.76rem;
+  font-weight: 550;
   line-height: 1.15;
   color: var(--text-muted);
 }
 
 .tx-row-mobile .tx-row-meta-text {
   min-width: 0;
+  line-height: 1.15;
+}
+
+.tx-row-mobile .tx-amount-secondary {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: end;
+  font-size: 0.76rem;
+  font-weight: 550;
   line-height: 1.15;
 }
 
