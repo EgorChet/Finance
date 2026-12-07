@@ -14,6 +14,7 @@ const NAMES: [RegExp, string][] = [
   [/סופר ?פארם/, "Super-Pharm"],
   [/גוד פארם/, "Good Pharm"],
   [/בי דראגסטורס/, "Be Pharm"],
+  [/רוסמן/, "Rossmann"],
   [/בנדיקט/, "Benedict"],
   [/רולדין/, "Roladin"],
   [/ארומה/, "Aroma"],
@@ -212,6 +213,7 @@ const CANONICAL: [RegExp, string][] = [
   [/be\s*pharm|בי\s*פארם|b drugstores|בי דראגסטורס|piano city|פיאנו סיטי/i, "Be Pharm"],
   [/super-?pharm|סופר ?פארם(?! אונליין)/i, "Super-Pharm"],
   [/good ?pharm|גוד פארם/i, "Good Pharm"],
+  [/רוסמן|rossmann/i, "Rossmann"],
   [/tiv ?taam|טיב טעם(?! אונליין)/i, "Tiv Taam"],
   [/apple\.com|^apple\b/i, "Apple"],
   [/openai|chatgpt/i, "ChatGPT (OpenAI)"],
@@ -318,6 +320,10 @@ const BRAND_CATEGORY: Record<string, string> = {
   "Jorno Bakery": "Coffee",
   "Tiv Taam": "Groceries",
   Lidl: "Groceries",
+  Rossmann: "Health & Medical",
+  "Super-Pharm": "Health & Medical",
+  "Good Pharm": "Health & Medical",
+  "Be Pharm": "Health & Medical",
 };
 
 export function brandCategory(brand: string): string | null {
