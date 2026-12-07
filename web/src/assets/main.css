@@ -3199,7 +3199,7 @@ table.rules select {
   align-items: center;
   justify-content: space-between;
   gap: 0.65rem;
-  margin-top: 0.35rem;
+  margin-top: 0;
   font-size: 0.9rem;
   color: var(--text-muted);
 }
