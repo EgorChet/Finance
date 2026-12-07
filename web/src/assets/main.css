@@ -3189,8 +3189,8 @@ table.rules select {
 
 .tx-row-merchant {
   font-weight: 600;
-  font-size: 1rem;
-  line-height: 1.35;
+  font-size: 0.98rem;
+  line-height: 1.15;
   word-break: break-word;
 }
 
@@ -3206,7 +3206,7 @@ table.rules select {
 
 .tx-row-meta-text {
   min-width: 0;
-  line-height: 1.35;
+  line-height: 1.15;
 }
 
 .tx-row-actions {
@@ -3220,10 +3220,10 @@ table.rules select {
 }
 
 .tx-row-reimbursement {
-  margin-top: 0.15rem;
+  margin-top: 0;
   font-size: 0.75rem;
   color: var(--text-muted);
-  line-height: 1.2;
+  line-height: 1.15;
 }
 
 .tx-exclude-btn {
