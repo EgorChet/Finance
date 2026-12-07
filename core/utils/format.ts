@@ -77,8 +77,7 @@ function formatForeignAmount(amount: number, currency: string): string {
   return `${formatted} ${currency}`;
 }
 
-/** ILS charge with optional original foreign amount. */
-export function formatChargeAmount(tx: {
+export type ChargeAmountInput = {
   amount: number;
   charge_amount: number;
   original_currency?: string | null;
@@ -86,7 +85,23 @@ export function formatChargeAmount(tx: {
   transaction_type_he?: string;
   reimbursement?: number;
   effective_amount?: number;
-}): string {
+};
+
+export type ChargeAmountParts = {
+  /** Main line — FX while pending, ILS once settled. */
+  primary: string;
+  /** Second line — the other currency when both are known. */
+  secondary?: string;
+  /** Single-line form for aria labels and compact places. */
+  text: string;
+};
+
+/**
+ * ILS charge with optional original foreign amount.
+ * Pending FX: foreign is primary, ~₪ is the small reference.
+ * Settled: ₪ is primary, foreign is the small reference.
+ */
+export function chargeAmountParts(tx: ChargeAmountInput): ChargeAmountParts {
   const refund = isRefundTransaction(tx);
   const hasReimbursement = !refund && tx.reimbursement != null && tx.reimbursement > 0;
   const displayAmount = refund
@@ -100,11 +115,22 @@ export function formatChargeAmount(tx: {
   const signedIls = refund ? `−${ils}` : ils;
   const currency = tx.original_currency;
   if (!currency || currency === "ILS" || Math.abs(tx.amount - tx.charge_amount) < 0.02) {
-    return estimated ? `~${signedIls}` : signedIls;
+    const primary = estimated ? `~${signedIls}` : signedIls;
+    return { primary, text: primary };
   }
   const original = formatForeignAmount(Math.abs(tx.amount), currency);
-  const prefix = estimated ? "~" : "";
-  return `${prefix}${signedIls} (${original})`;
+  const signedFx = refund ? `−${original}` : original;
+  if (estimated) {
+    const primary = signedFx;
+    const secondary = `~${signedIls}`;
+    return { primary, secondary, text: `${primary} (${secondary})` };
+  }
+  return { primary: signedIls, secondary: original, text: `${signedIls} (${original})` };
+}
+
+/** ILS charge with optional original foreign amount (single-line). */
+export function formatChargeAmount(tx: ChargeAmountInput): string {
+  return chargeAmountParts(tx).text;
 }
 
 /** Softer amounts for sentences — ~₪1,700 not ₪1,720.62. */

@@ -857,8 +857,26 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.tx-row-amount--stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.08rem;
+  line-height: 1.15;
+}
+
+.tx-amount-secondary {
+  font-size: 0.72em;
+  font-weight: 550;
+  color: var(--text-muted);
+}
+
 .tx-row-amount--refund {
   color: var(--success);
+}
+
+.tx-row-amount--refund .tx-amount-secondary {
+  color: color-mix(in srgb, var(--success) 70%, var(--text-muted));
 }
 
 .tx-row-meta-text {
@@ -949,6 +967,17 @@ body {
   letter-spacing: -0.03em;
   margin: 0.2rem 0;
   font-variant-numeric: tabular-nums;
+}
+
+.tx-sheet-amount.tx-row-amount--stack {
+  align-items: center;
+}
+
+.tx-sheet-amount .tx-amount-secondary {
+  font-family: var(--font-sans, inherit);
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 
 .tx-sheet-meta,
