@@ -7,9 +7,13 @@ export function roundMoney(amount: number): number {
 }
 
 export function formatIls(amount: number, decimals = 2): string {
-  return `₪${roundMoney(amount).toLocaleString("en-US", {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
+  const rounded = roundMoney(amount);
+  // Whole shekels: ₪59, not ₪59.00 — agorot only when they aren't zero.
+  const frac = Math.round((Math.abs(rounded) % 1) * 100);
+  const digits = decimals > 0 && frac === 0 ? 0 : decimals;
+  return `₪${rounded.toLocaleString("en-US", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
   })}`;
 }
 
