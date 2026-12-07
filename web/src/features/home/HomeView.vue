@@ -22,6 +22,7 @@
           :budget-extras="budgetExtras"
           :date-title="t('Today')"
           :date-sub="todayLabel"
+          :last-statement-total="lastStatementTotal"
         />
 
         <section v-if="todoItems.length || hasBitToSort" class="today-section">
@@ -143,6 +144,7 @@ const spendingError = ref("");
 const spendingReport = ref<SpendingReport | null>(null);
 const paceReport = ref<SpendingReport | null>(null);
 const months = ref<MonthItem[]>([]);
+const statementSummaries = ref<{ billing_date: string; total: number; partial?: boolean }[]>([]);
 const currentMonthKey = ref<string | null>(null);
 const configuredCharges = ref<ConfiguredCharge[]>([]);
 const regularChargeOverrides = ref<RegularChargeOverrides>({});
@@ -230,6 +232,15 @@ function planAt(ref: Date, extra: Transaction[] = []) {
 }
 
 const summaryPlan = computed(() => planAt(refDate.value));
+
+/** Most recent bank statement total (final preferred over a mid-cycle partial). */
+const lastStatementTotal = computed((): number | null => {
+  const rows = [...statementSummaries.value]
+    .filter((r) => r.total > 0)
+    .sort((a, b) => b.billing_date.localeCompare(a.billing_date));
+  if (!rows.length) return null;
+  return (rows.find((r) => !r.partial) ?? rows[0])!.total;
+});
 
 const todayLabel = computed(() =>
   refDate.value.toLocaleDateString(dateTag(), { weekday: "short", day: "numeric", month: "short" }),
@@ -393,6 +404,11 @@ async function resolveSpendingReport(monthKey: string | null, bundle: HomeDataBu
 
 async function applySpendingBundle(bundle: HomeDataBundle, opts: { preserveMonth?: boolean } = {}) {
   months.value = bundle.months;
+  statementSummaries.value = (bundle.summary ?? []).map((row) => ({
+    billing_date: row.billing_date,
+    total: row.total,
+    partial: (row as { partial?: boolean }).partial,
+  }));
   if (auth.isDemo && bundle.demo_as_of) auth.demoAsOf = bundle.demo_as_of;
   configuredCharges.value = bundle.fixed_charges;
   regularChargeOverrides.value = bundle.regular_charges ?? {};

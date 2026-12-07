@@ -2597,6 +2597,14 @@ html.sheet-editor-open body {
   font-variant-numeric: tabular-nums;
 }
 
+.bh-sub-note {
+  margin: 0.15rem 0 0;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .bh-chart {
   display: block;
   width: calc(100% + 2.3rem);

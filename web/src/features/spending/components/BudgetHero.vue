@@ -43,6 +43,7 @@
       </div>
     </div>
     <p class="bh-sub">{{ subline }}</p>
+    <p v-if="overBudgetStatementLine" class="bh-sub-note">{{ overBudgetStatementLine }}</p>
     <p v-if="ahead" class="bh-preview-note">
       {{ t("In {n} {n|day|days}, spending nothing", { n: ahead }) }}
       <button type="button" class="bh-today-btn" @click.stop="ahead = 0" @keydown.stop>{{ t("Back to today") }}</button>
@@ -253,6 +254,8 @@ const props = defineProps<{
   /** Today's date, shown at the top of the right column ("Today" / "Sat, 28 Nov"). */
   dateTitle?: string;
   dateSub?: string;
+  /** Total charges on the latest bank statement — shown under "Budget was …" when over. */
+  lastStatementTotal?: number | null;
 }>();
 
 const emit = defineEmits<{ everyday: [] }>();
@@ -327,6 +330,14 @@ const subline = computed(() => {
   if (Math.abs(p.buffer) < 1) return `${t("Right on plan")} · ${days}`;
   const amount = whole(Math.abs(p.buffer));
   return `${p.buffer > 0 ? t("{amount} under plan", { amount }) : t("{amount} over plan", { amount })} · ${days}`;
+});
+
+/** Under "Budget was …": just the latest statement total, in a quieter line. */
+const overBudgetStatementLine = computed(() => {
+  if (shown.value.moneyLeft >= 0) return "";
+  const total = props.lastStatementTotal;
+  if (total == null || !(total > 0)) return "";
+  return t("Last statement {amount}", { amount: whole(total) });
 });
 
 const billRows = computed(() =>
