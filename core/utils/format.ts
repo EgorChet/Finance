@@ -94,14 +94,16 @@ export function formatChargeAmount(tx: {
     : hasReimbursement
       ? (tx.effective_amount ?? tx.charge_amount - tx.reimbursement!)
       : tx.charge_amount;
-  const ils = formatIls(displayAmount);
+  // Pending FX estimates are approximate — whole shekels (~₪1,065), not ~₪1,064.50.
+  const estimated = !!tx.charge_estimated && !refund;
+  const ils = estimated ? formatIlsWhole(displayAmount) : formatIls(displayAmount);
   const signedIls = refund ? `−${ils}` : ils;
   const currency = tx.original_currency;
   if (!currency || currency === "ILS" || Math.abs(tx.amount - tx.charge_amount) < 0.02) {
-    return tx.charge_estimated && !refund ? `~${signedIls}` : signedIls;
+    return estimated ? `~${signedIls}` : signedIls;
   }
   const original = formatForeignAmount(Math.abs(tx.amount), currency);
-  const prefix = tx.charge_estimated && !refund ? "~" : "";
+  const prefix = estimated ? "~" : "";
   return `${prefix}${signedIls} (${original})`;
 }
 
