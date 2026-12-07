@@ -38,8 +38,18 @@
           <span class="tx-row-body">
             <span class="tx-row-top">
               <span class="tx-row-merchant">{{ row.merchant }}</span>
-              <span class="tx-row-amount" :class="{ 'tx-row-amount--refund': row.tx.charge_amount < 0 }">
-                {{ actingKey === row.key ? "…" : formatChargeAmount(row.tx) }}
+              <span
+                class="tx-row-amount"
+                :class="{
+                  'tx-row-amount--refund': row.tx.charge_amount < 0,
+                  'tx-row-amount--stack': actingKey !== row.key && !!row.amountParts.secondary,
+                }"
+              >
+                <template v-if="actingKey === row.key">…</template>
+                <template v-else>
+                  <span class="tx-amount-primary">{{ row.amountParts.primary }}</span>
+                  <span v-if="row.amountParts.secondary" class="tx-amount-secondary">{{ row.amountParts.secondary }}</span>
+                </template>
               </span>
             </span>
             <span class="tx-row-meta">
@@ -59,8 +69,15 @@
             <div class="tx-sheet-grabber" aria-hidden="true" />
             <div class="tx-sheet-head">
               <div class="tx-sheet-merchant">{{ sheetRow.merchant }}</div>
-              <div class="tx-sheet-amount" :class="{ 'tx-row-amount--refund': sheetRow.tx.charge_amount < 0 }">
-                {{ formatChargeAmount(sheetRow.tx) }}
+              <div
+                class="tx-sheet-amount"
+                :class="{
+                  'tx-row-amount--refund': sheetRow.tx.charge_amount < 0,
+                  'tx-row-amount--stack': !!sheetRow.amountParts.secondary,
+                }"
+              >
+                <span class="tx-amount-primary">{{ sheetRow.amountParts.primary }}</span>
+                <span v-if="sheetRow.amountParts.secondary" class="tx-amount-secondary">{{ sheetRow.amountParts.secondary }}</span>
               </div>
               <div class="tx-sheet-meta">
                 {{ sheetRow.dateLabel }}<span v-if="sheetRow.category"> · {{ catName(sheetRow.category) }}</span>
@@ -211,7 +228,7 @@
 import { catName, dateTag, t, t as i18n, tr } from "@/shared/i18n";
 import { computed, ref, watch } from "vue";
 import type { Transaction } from "@/shared/types";
-import { formatChargeAmount, formatIls, formatIlsWhole, formatTransactionDate, monthLabelFromIso } from "@/shared/utils/format";
+import { chargeAmountParts, formatChargeAmount, formatIls, formatIlsWhole, formatTransactionDate, monthLabelFromIso } from "@/shared/utils/format";
 import BottomSheet from "@/shared/components/BottomSheet.vue";
 import MerchantIcon from "@/shared/components/MerchantIcon.vue";
 import { merchantDisplayName } from "@/shared/utils/merchantNames";
@@ -347,6 +364,7 @@ const visibleRows = computed(() => {
     category: t.category_en || "Uncategorized",
     metaLabel: rowMeta(t),
     amount: t.effective_amount ?? t.charge_amount,
+    amountParts: chargeAmountParts(t),
     adjustLabel: t.reimbursement ? "Edit split" : "Split",
     reimbursementLabel: t.reimbursement
       ? t.reimbursement_note?.startsWith(HOLD_NOTE)
