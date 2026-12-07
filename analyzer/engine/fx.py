@@ -14,12 +14,14 @@ from fx_rates import get_rate_to_ils
 _HEBREW = re.compile(r"[\u0590-\u05FF]")
 _COUNTRY_SUFFIX = re.compile(r"\s([A-Z]{2})\s*$")
 _USD_MERCHANT = re.compile(
-    r"OPENAI|CURSOR|AWS\s|APPLE\.COM|MIDJOURNEY|AIRBNB|GOOGLE|GITHUB|MICROSOFT|"
+    r"OPENAI|CURSOR|AWS\s|ANTHROPIC|CLAUDE\.AI|APPLE\.COM|MIDJOURNEY|AIRBNB|GOOGLE|GITHUB|MICROSOFT|"
     r"NETFLIX|SPOTIFY|TRIP\.COM|AIRALO|OMIO|BOUNCE|FILTERLY|SPECIALSCOMEDY|"
     r"yollacalls|CONCERTPLACE|BANDCAMP|economybookings|TradeInn|Farfetch|"
     r"HOTEL & RESORTS|DRIVALIA|SKIS ROSSIGNOL|EL AL \d|AEROHANDLING",
     re.IGNORECASE,
 )
+# US-tagged merchants that often bill Israeli cards in ₪ (local tiers).
+_LOCAL_USD_MERCHANT = re.compile(r"APPLE\.COM|ITUNES|ANTHROPIC|CLAUDE\.AI", re.IGNORECASE)
 _EUR_MERCHANT = re.compile(
     r"\b(WIZZ|SRL|SPA|OOD|EOOD|GMBH|TERMINI|ROMA|MILANO|AUTOGRILL|UBR\*|AVIS|ZARA|COS|"
     r"UNIQLO|POLENE|VIvat|PAUL AIRPORT|DEDEM SPA|PIERLUIGI|SUMUP|MANGO ROMA)\b",
@@ -102,7 +104,8 @@ def detect_currency(
         if inferred:
             return inferred
 
-    if _APPLE_MERCHANT.search(merchant) and _looks_like_ils_price(amount):
+    # Claude/Apple often show a US suffix but charge Israeli ₪ tiers (.00 / .90).
+    if _LOCAL_USD_MERCHANT.search(merchant) and _looks_like_ils_price(amount):
         return "ILS"
 
     if _USD_MERCHANT.search(merchant):
