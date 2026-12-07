@@ -68,6 +68,7 @@
       :transactions="report.transactions"
       :total-spent="report.total_spent"
       :statement-billing="selectedMonth ? statementBilling : null"
+      :cycle-start="selectedMonth ? selectedCycleStart : null"
       :excludeable="!auth.readOnly"
       :adjustable="!auth.readOnly"
       :excluding-key="excludingKey"
