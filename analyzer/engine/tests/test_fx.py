@@ -226,6 +226,117 @@ def test_detect_currency_il_country_suffix():
     assert detect_currency("Some Shop IL", 50, None) == "ILS"
 
 
+def test_detect_currency_wizz_malta_eur():
+    assert detect_currency("Wizz Air Malta Eur - Valletta MT", 299.96, None) == "EUR"
+    assert detect_currency("WIZZ AIR MALTA EUR - VALLETTA MT", 299.32, None) == "EUR"
+
+
+@patch("fx.get_rate_to_ils", return_value=4.0)
+def test_parser_pending_eur_total_not_line_amounts(_mock):
+    """Leumi lists one € pending total (sum), not each foreign line — must still be EUR.
+
+    Header pattern: '500.99 ₪ ובנוסף 700.28 €' with Wizz 299.96 + Agoda 400.32 = 700.28.
+    """
+    from datetime import datetime
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from openpyxl import Workbook
+
+    from parser import parse_leumi_visa_xlsx
+
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["פירוט עסקאות"])
+    ws.append([])
+    ws.append(["עסקאות לחיוב ב-10/12/2026: 1,000.00 ₪"])
+    ws.append(["עסקאות בתהליך קליטה 500.99 ₪ ובנוסף 700.28 €"])
+    ws.append(["תאריך", "שם בית עסק", "סכום", "סכום חיוב", "סוג", "ענף", "הערות"])
+    ws.append([datetime(2026, 12, 6), "ארקפה פולג", 433.99, None, "רכישה רגילה", "מסעדות", "עסקה בקליטה"])
+    ws.append(
+        [
+            datetime(2026, 12, 6),
+            "WIZZ AIR MALTA EUR - VALLETTA MT",
+            299.96,
+            None,
+            "רכישה רגילה",
+            "תיירות",
+            "עסקה בקליטה",
+        ]
+    )
+    ws.append(
+        [
+            datetime(2026, 12, 6),
+            "agoda.com Berlin DE",
+            400.32,
+            None,
+            "רכישה רגילה",
+            "תיירות",
+            "עסקה בקליטה",
+        ]
+    )
+    ws.append([datetime(2026, 12, 6), "לאומי בונוס פ", 22, None, "רכישה רגילה", "אירועים", "עסקה בקליטה"])
+    ws.append([datetime(2026, 12, 6), 'סנטרל פארק בע"מ- אפליקציה', 45, None, "רכישה רגילה", "תיירות", "עסקה בקליטה"])
+
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / "pending_eur_total.xlsx"
+        wb.save(path)
+        txs, meta = parse_leumi_visa_xlsx(path)
+
+    assert meta["pending_currencies"]["500.99"] == "ILS"
+    assert meta["pending_currencies"]["700.28"] == "EUR"
+
+    wizz = next(tx for tx in txs if "WIZZ" in tx.merchant_he)
+    agoda = next(tx for tx in txs if "agoda" in tx.merchant_he.lower())
+    local = next(tx for tx in txs if "ארקפה" in tx.merchant_he)
+
+    assert wizz.original_currency == "EUR"
+    assert wizz.charge_amount == round(299.96 * 4.0, 2)
+    assert agoda.original_currency == "EUR"
+    assert agoda.charge_amount == round(400.32 * 4.0, 2)
+    assert local.original_currency == "ILS"
+    assert local.charge_amount == 433.99
+
+
+def test_detect_currency_agoda_berlin_de():
+    assert detect_currency("agoda.com Berlin DE", 400.32, None) == "EUR"
+
+
+def test_detect_currency_malta_suffix_is_eur():
+    assert detect_currency("Some Cafe Valletta MT", 12.5, None) == "EUR"
+
+
+@patch("fx.get_rate_to_ils", return_value=4.0)
+def test_pending_wizz_eur_not_ils_face_amount(_mock):
+    """Wizz pending face amount is EUR — must not show as ~₪299."""
+    charge, currency, estimated = resolve_charge_ils(
+        299.96,
+        None,
+        "Wizz Air Malta Eur - Valletta MT",
+        "עסקה בקליטה",
+        tx_date=date(2026, 12, 1),
+    )
+    assert currency == "EUR"
+    assert estimated is True
+    assert charge == round(299.96 * 4.0, 2)
+
+
+@patch("fx.get_rate_to_ils", return_value=4.0)
+def test_pending_agoda_de_ignores_ils_bucket(_mock):
+    """ILS pending bucket must not override Agoda Berlin DE (EUR)."""
+    charge, currency, estimated = resolve_charge_ils(
+        400.32,
+        None,
+        "agoda.com Berlin DE",
+        "עסקה בקליטה",
+        tx_date=date(2026, 12, 1),
+        explicit_currency="ILS",
+    )
+    assert currency == "EUR"
+    assert estimated is True
+    assert charge == round(400.32 * 4.0, 2)
+
+
 def test_pending_apple_ils_subscription_not_usd():
     """Israeli App Store bills in ₪ — pending 39.90 must not be treated as $39.90."""
     charge, currency, estimated = resolve_charge_ils(

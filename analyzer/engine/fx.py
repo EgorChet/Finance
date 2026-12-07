@@ -21,13 +21,20 @@ _USD_MERCHANT = re.compile(
     re.IGNORECASE,
 )
 _EUR_MERCHANT = re.compile(
-    r"\b(SRL|SPA|OOD|EOOD|GMBH|TERMINI|ROMA|MILANO|AUTOGRILL|UBR\*|AVIS|ZARA|COS|"
+    r"\b(WIZZ|SRL|SPA|OOD|EOOD|GMBH|TERMINI|ROMA|MILANO|AUTOGRILL|UBR\*|AVIS|ZARA|COS|"
     r"UNIQLO|POLENE|VIvat|PAUL AIRPORT|DEDEM SPA|PIERLUIGI|SUMUP|MANGO ROMA)\b",
     re.IGNORECASE,
 )
+_EUR_TOKEN = re.compile(r"\bEUR\b", re.IGNORECASE)
 _BGN_MERCHANT = re.compile(r"\b(EOOD|OOD|BALGARIYA|BURGAS|BULGARIA|AMREST KOFI)\b", re.IGNORECASE)
 _ILS_MERCHANT = re.compile(r"\bBIT\b", re.IGNORECASE)
 _APPLE_MERCHANT = re.compile(r"APPLE\.COM|ITUNES", re.IGNORECASE)
+_EUR_COUNTRIES = frozenset(
+    {
+        "AT", "BE", "CY", "DE", "EE", "ES", "FI", "FR", "GR", "HR",
+        "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PT", "SI", "SK",
+    }
+)
 
 
 def _round_money(value: float) -> float:
@@ -109,7 +116,7 @@ def detect_currency(
             return "USD"
         if cc == "PL":
             return "PLN"
-        if cc in ("DE", "FR", "IT", "ES", "NL", "AT", "BE", "PT", "GR"):
+        if cc in _EUR_COUNTRIES:
             return "EUR"
         if cc == "GB":
             return "GBP"
@@ -120,10 +127,31 @@ def detect_currency(
 
     if _BGN_MERCHANT.search(merchant):
         return "BGN"
-    if _EUR_MERCHANT.search(merchant):
+    if _EUR_MERCHANT.search(merchant) or _EUR_TOKEN.search(merchant):
         return "EUR"
 
     return "ILS"
+
+
+def refine_pending_explicit_currency(
+    merchant: str,
+    amount: float,
+    explicit_currency: Optional[str] = None,
+) -> Optional[str]:
+    """Don't let the header ₪ pending bucket override clear EUR merchants.
+
+    USD-family merchants (CURSOR/Apple) still trust an ILS-only pending bucket.
+    """
+    if explicit_currency is None or explicit_currency == "":
+        return explicit_currency
+    if explicit_currency != "ILS":
+        return explicit_currency
+    detected = detect_currency(merchant, amount, None, None)
+    if detected == "ILS":
+        return "ILS"
+    if _USD_MERCHANT.search(merchant) or _APPLE_MERCHANT.search(merchant):
+        return "ILS"
+    return None
 
 
 REFUND_TYPE_MARKERS = ("זיכוי", "השבת מכירה")
@@ -431,7 +459,8 @@ def resolve_charge_ils(
 
     # Pending — column 3 not final; header currency wins when present.
     if pending:
-        currency = explicit_currency or detect_currency(merchant, amount, None, None)
+        refined = refine_pending_explicit_currency(merchant, amount, explicit_currency)
+        currency = refined or detect_currency(merchant, amount, None, None)
         if currency == "ILS":
             return _round_money(amount), "ILS", True
         rate_date = tx_date or date.today()
