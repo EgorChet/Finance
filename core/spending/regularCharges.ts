@@ -3,20 +3,21 @@
  * Each one is set aside in the cycle it's expected in, until the real charge posts.
  *
  * - Next date = the month after the last posting (+1 or +2), on the day of the month it
- *   usually posts (median of recent postings). A bill that's late stays set aside in the
- *   next cycle (carried over); one that came early moves the next date with it.
- * - Every bill is set aside only in the cycle its expected date falls in. (Arnona used to be held
- *   a cycle early "in case it comes before the 10th"; on the real statements that was wrong
- *   4 times out of 4 — ₪1,500 missing from everyday money for a whole cycle, and then the real
- *   charge landed in the next one anyway.)
+ *   usually posts (median of recent postings). One that came early moves the next date with it.
+ * - Every bill is set aside only in the cycle its expected date falls in — never carried into
+ *   the next cycle. If it did not post before the cycle ends, that period is closed; the new
+ *   cycle only holds the next occurrence on the usual day. (Arnona used to be held a cycle
+ *   early "in case it comes before the 10th"; on the real statements that was wrong 4 times
+ *   out of 4 — ₪1,500 missing from everyday money for a whole cycle, and then the real charge
+ *   landed in the next one anyway.)
  * - Amount = middle of the last 3 (monthly), last bill (arnona), average of the last 3
  *   (water, gas), or for electricity the average of the last bill and the same bill a year
  *   earlier (summer AC / winter heating), when the history reaches that far.
  * - Hairdresser and nails have no fixed rhythm: set aside every cycle until they come.
  * - Only charges seen on the card at least once are set aside (a new subscription starts
  *   being held after its first charge).
- * - A bill more than 14 days past its expected date is released ("missed"); if it still
- *   comes, it's simply charged then.
+ * - Within a cycle, a bill more than 14 days past its expected date is released ("missed");
+ *   if it still comes, it's simply charged then.
  *
  * Egor can switch a line off or fix its amount under Budget (overrides).
  * Built from his Cal statements (Nov 2026): arnona / electricity / water every 2 months
@@ -300,19 +301,25 @@ export function regularChargesForCycle(
       const est = estimateAmount(rule, past, null);
       return { ...base, state: "unknown" as const, amount: est.amount, date: null, late: false, basis: est.basis };
     }
-    const expected = nextDate(past, rule.everyMonths);
-    const est = estimateAmount(rule, past, expected);
-    // Not come for a whole extra period → stopped (cancelled subscription, nails on a break).
+    let expected = nextDate(past, rule.everyMonths);
+    // Not come for a whole extra period before this cycle → stopped (cancelled subscription).
     if (expected < addMonths(cycleStart, -rule.everyMonths)) {
+      const est = estimateAmount(rule, past, expected);
       return { ...base, state: "unknown" as const, amount: est.amount, date: expected, late: true, basis: est.basis };
     }
-    // Too late to still be coming — release the money; if it does come, it's just charged.
+    // Previous cycle(s) closed without a charge: do not set aside the missed one(s) from this
+    // cycle's budget — roll the schedule forward to the first date on/after cycle start.
+    while (expected < cycleStart) {
+      expected = addMonths(expected, rule.everyMonths);
+    }
+    const est = estimateAmount(rule, past, expected);
+    // Within this cycle: too late to still be coming — release; if it comes, it's just charged.
     if (today && expected < today && daysApart(expected, today) > LATE_RELEASE_DAYS) {
       return { ...base, state: "missed" as const, amount: est.amount, date: expected, late: true, basis: est.basis };
     }
     const dueBy = rule.earlyWindowDays ? addDays(cycleEnd, rule.earlyWindowDays) : cycleEnd;
     const state = expected <= dueBy ? "due" : "later";
-    return { ...base, state, amount: est.amount, date: expected, late: expected < cycleStart, basis: est.basis };
+    return { ...base, state, amount: est.amount, date: expected, late: !!(today && expected < today), basis: est.basis };
   });
 }
 
