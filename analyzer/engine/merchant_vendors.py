@@ -6,7 +6,7 @@ import re
 _LEUMI_BONUS = re.compile(r"leumi\s*bonus|לאומי\s*בונוס", re.IGNORECASE)
 _ARCAFFE = re.compile(r"arcaff|ארקפה", re.IGNORECASE)
 _GOOD_PHARM = re.compile(r"good\s*[- ]?pharm|גוד\s*פארם", re.IGNORECASE)
-_SUPER_PHARM = re.compile(r"super\s*[- ]?pharm|superpharm|סופר\s*פארם", re.IGNORECASE)
+_SUPER_PHARM = re.compile(r"super\s*[- ]?pharm|superpharm|סופר\s*-?\s*פארם", re.IGNORECASE)
 _TIV_TAAM = re.compile(r"tiv\s*taam|טיב\s*טעם", re.IGNORECASE)
 _SHUFERSAL = re.compile(r"shufersal|שופרסל", re.IGNORECASE)
 _CARREFOUR = re.compile(r"carrefour|קרפור", re.IGNORECASE)

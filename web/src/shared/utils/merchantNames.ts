@@ -1,5 +1,6 @@
 import { displayLocale } from "@core/utils/displayLocale";
 import { RU_MERCHANT_NAMES } from "./merchantNamesRu";
+import { SUPER_PHARM_ONLINE_RE, SUPER_PHARM_RE } from "./superPharm";
 
 /**
  * English names for merchants that only have a Hebrew name — chains by their usual English name,
@@ -10,8 +11,8 @@ const NAMES: [RegExp, string][] = [
   // Chains & brands
   [/טיב טעם אונליין/, "Tiv Taam Online"],
   [/טיב טעם/, "Tiv Taam"],
-  [/סופר ?פארם אונליין/, "Super-Pharm Online"],
-  [/סופר ?פארם/, "Super-Pharm"],
+  [SUPER_PHARM_ONLINE_RE, "Super-Pharm Online"],
+  [SUPER_PHARM_RE, "Super-Pharm"],
   [/גוד פארם/, "Good Pharm"],
   [/בי דראגסטורס/, "Be Pharm"],
   [/רוסמן/, "Rosman Market"],
@@ -211,7 +212,9 @@ const CANONICAL: [RegExp, string][] = [
   [/jorno|ג'ורנו/i, "Jorno Bakery"],
   [/landwer|לנדוור/i, "Landwer Cafe"],
   [/be\s*pharm|בי\s*פארם|b drugstores|בי דראגסטורס|piano city|פיאנו סיטי/i, "Be Pharm"],
-  [/super-?pharm|סופר ?פארם(?! אונליין)/i, "Super-Pharm"],
+  // Online first (SUPER_PHARM_RE also matches those rows).
+  [SUPER_PHARM_ONLINE_RE, "Super-Pharm Online"],
+  [SUPER_PHARM_RE, "Super-Pharm"],
   [/good ?pharm|גוד פארם/i, "Good Pharm"],
   [/רוסמן|rosman\s*market|rosmanmarket/i, "Rosman Market"],
   [/tiv ?taam|טיב טעם(?! אונליין)/i, "Tiv Taam"],

@@ -9,6 +9,7 @@ import { reactive } from "vue";
  * "merchant_he merchant_en"; first match wins.
  */
 import { BRAND_ICONS } from "./brandIcons";
+import { SUPER_PHARM_RE } from "./superPharm";
 
 /**
  * Original logos downloaded once from each brand's site and bundled in web/public/logos/
@@ -147,7 +148,7 @@ const BRANDS: [RegExp, Mark][] = [
   [/rami ?levy|רמי לוי/i, { text: "RL", bg: "#003DA5", domain: "rami-levy.co.il" }],
   [/yochananof|יוחננוף/i, { text: "Y", bg: "#E4002B", domain: "yochananof.co.il" }],
   [/victory|ויקטורי/i, { text: "V", bg: "#E30613", domain: "victoryonline.co.il" }],
-  [/super-?pharm|סופר פארם/i, { text: "SP", bg: "#E4002B", domain: "super-pharm.co.il" }],
+  [SUPER_PHARM_RE, { text: "SP", bg: "#E4002B", domain: "super-pharm.co.il" }],
   [/good ?pharm|גוד פארם/i, { text: "GP", bg: "#6CB33F", domain: "good-pharm.co.il" }],
   [/be\s*pharm|בי\s*פארם|piano city|פיאנו/i, { text: "Be", bg: "#DC1B34", domain: "be-pharm" }],
   [/רוסמן|rosman\s*market|rosmanmarket/i, { text: "R", bg: "#212121", fg: "#FBED1D", domain: "rosmanmarket.co.il" }],

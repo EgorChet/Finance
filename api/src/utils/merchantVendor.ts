@@ -12,7 +12,7 @@ export function canonicalMerchantEnglish(english: string, hebrew = ""): string {
   if (/leumi\s*bonus|לאומי\s*בונוס/i.test(text)) return "Leumi Bonus";
   if (/arcaff|ארקפה/i.test(text)) return "Arcaffe";
   if (/good\s*[- ]?pharm|גוד\s*פארם/i.test(text)) return "Good Pharm";
-  if (/super\s*[- ]?pharm|superpharm|סופר\s*פארם/i.test(text)) return "Super Pharm";
+  if (/super\s*[- ]?pharm|superpharm|סופר\s*-?\s*פארם/i.test(text)) return "Super Pharm";
   if (/tiv\s*taam|טיב\s*טעם/i.test(text)) return "Tiv Taam";
   if (/shufersal|שופרסל/i.test(text)) return "Shufersal";
   if (/carrefour|קרפור/i.test(text)) return "Carrefour";
