@@ -16,6 +16,36 @@ import { dateLocaleTag } from "../utils/displayLocale.js";
 import { dedupeAcrossSnapshots, effectiveSpend, filterSpendTransactions } from "../utils/transaction.js";
 import { isBeingReceived } from "./pendingChecks.js";
 
+function rebuildTxSummaries(report: SpendingReport, transactions: Transaction[]): SpendingReport {
+  const dates = transactions.map((t) => t.date).sort();
+  let total = 0;
+  const byCat = new Map<string, { he: string | null; total: number; count: number }>();
+  for (const tx of transactions) {
+    const amt = effectiveSpend(tx);
+    total += amt;
+    const cur = byCat.get(tx.category_en) ?? { he: tx.category_he, total: 0, count: 0 };
+    cur.total += amt;
+    cur.count += 1;
+    byCat.set(tx.category_en, cur);
+  }
+  return {
+    ...report,
+    transactions,
+    total_spent: roundMoney(total),
+    transaction_count: transactions.length,
+    date_range: dates.length ? [dates[0], dates[dates.length - 1]] : report.date_range,
+    by_category: [...byCat.entries()]
+      .map(([category_en, v]) => ({
+        category_en,
+        category_he: v.he,
+        total: roundMoney(v.total),
+        count: v.count,
+        share_pct: total ? roundMoney((v.total / total) * 100) : 0,
+      }))
+      .sort((a, b) => b.total - a.total),
+  };
+}
+
 export interface BillingCycle {
   start: Date;
   end: Date;
@@ -1180,8 +1210,9 @@ export function partitionSpilloverToNextCycle(
 }
 
 /**
- * After upload, spilled rows live on `metadata.next_cycle_transactions`.
- * Older statements still keep them in `transactions` — fall back to filtering those.
+ * Spill for the open cycle. Prefer non-empty `metadata.next_cycle_transactions`
+ * (left by an older detach), otherwise filter the statement rows. An empty array
+ * marker must not block the filter fallback — that hid pending from both cycles.
  */
 export function nextCycleTxsFromPreviousReport(
   previousPartialReport: SpendingReport | null | undefined,
@@ -1189,17 +1220,57 @@ export function nextCycleTxsFromPreviousReport(
 ): Transaction[] {
   if (!previousPartialReport) return [];
   const stored = previousPartialReport.metadata?.next_cycle_transactions;
-  if (Array.isArray(stored)) return stored as Transaction[];
+  if (Array.isArray(stored) && stored.length > 0) return stored as Transaction[];
   return spilloverIntoOpenCycle(previousPartialReport.transactions, cycleStart);
+}
+
+/**
+ * Put detached spill rows back onto `transactions` so open-cycle reads and
+ * re-uploads never lose them. Display for the closed cycle filters them out.
+ */
+export function restoreDetachedSpill(report: SpendingReport): SpendingReport {
+  const stored = report.metadata?.next_cycle_transactions;
+  if (!Array.isArray(stored)) return report;
+  const { next_cycle_transactions: _drop, ...rest } = report.metadata;
+  if (stored.length === 0) {
+    return { ...report, metadata: rest };
+  }
+  const merged = dedupeAcrossSnapshots([report.transactions, stored as Transaction[]]);
+  return rebuildTxSummaries({ ...report, metadata: rest }, merged);
+}
+
+/** Closed provisional after billing day: hide rows that now belong on the open cycle. */
+export function withoutSpilloverForClosedStatement(
+  report: SpendingReport,
+  todayIso: string,
+): SpendingReport {
+  if (report.metadata?.provisional !== true) return report;
+  const billing =
+    typeof report.metadata.billing_date === "string"
+      ? report.metadata.billing_date.slice(0, 10)
+      : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(billing) || todayIso < billing) return report;
+  const { kept, spill } = partitionSpilloverToNextCycle(report.transactions, billing);
+  if (!spill.length) return report;
+  return rebuildTxSummaries(report, kept);
 }
 
 /** Merge this cycle's partial (if any) with spillover from the previous partial. */
 export function sourceTxsForOpenCycle(
   cycleStart: string,
   ownPartialTxs: Transaction[],
-  previousPartialTxs: Transaction[],
+  previousSpillOrFullTxs: Transaction[],
 ): Transaction[] {
-  const spill = spilloverIntoOpenCycle(previousPartialTxs, cycleStart);
+  // Caller may pass spill-only (from nextCycleTxsFromPreviousReport) or a full
+  // previous statement; re-filtering spill-only rows is idempotent when markers
+  // and dates are intact. Prefer the already-narrowed list when every row already
+  // belongs on the next cycle (metadata restore path).
+  const allAreSpill =
+    previousSpillOrFullTxs.length > 0 &&
+    previousSpillOrFullTxs.every((tx) => belongsInNextOpenCycle(tx, cycleStart));
+  const spill = allAreSpill
+    ? previousSpillOrFullTxs
+    : spilloverIntoOpenCycle(previousSpillOrFullTxs, cycleStart);
   if (!spill.length) return ownPartialTxs;
   // Across snapshots: keep real twins inside one statement (two EV Edge ₪175 pending).
   if (!ownPartialTxs.length) return spill;

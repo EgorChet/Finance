@@ -135,6 +135,7 @@ import {
   previousCycleStart,
   pruneStaleManualCycleSpend,
   sourceTxsForOpenCycle,
+  withoutSpilloverForClosedStatement,
 } from "@/features/spending/utils/pace";
 
 const auth = useAuthStore();
@@ -395,10 +396,18 @@ async function buildCycleReportForKey(monthKey: string): Promise<SpendingReport>
   });
 }
 
+function todayIso(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function closedStatementReport(report: SpendingReport): SpendingReport {
+  return withoutSpilloverForClosedStatement(report, todayIso(refDate.value));
+}
+
 async function refreshMonthReport(monthKey: string) {
   try {
     const r = await fetchReport(auth.isDemo, monthKey, auth.token || undefined);
-    if (currentMonthKey.value === monthKey) spendingReport.value = r;
+    if (currentMonthKey.value === monthKey) spendingReport.value = closedStatementReport(r);
   } catch {
     /* keep cached scoped report */
   }
@@ -412,11 +421,13 @@ async function resolveSpendingReport(monthKey: string | null, bundle: HomeDataBu
   if (monthKey) {
     const scoped = bundle.scoped_reports?.[monthKey];
     if (scoped) {
-      spendingReport.value = scoped;
+      spendingReport.value = closedStatementReport(scoped);
       void refreshMonthReport(monthKey);
       return;
     }
-    spendingReport.value = await fetchReport(auth.isDemo, monthKey, auth.token || undefined);
+    spendingReport.value = closedStatementReport(
+      await fetchReport(auth.isDemo, monthKey, auth.token || undefined),
+    );
     return;
   }
   spendingReport.value = null;

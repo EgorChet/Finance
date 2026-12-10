@@ -5,10 +5,11 @@ import {
   nextCycleTxsFromPreviousReport,
   partitionSpilloverToNextCycle,
   previousCycleStart,
+  restoreDetachedSpill,
   sourceTxsForOpenCycle,
   spilloverIntoOpenCycle,
+  withoutSpilloverForClosedStatement,
 } from "../../core/spending/pace.js";
-import { detachNextCycleSpillover } from "../src/services/reportService.js";
 import type { SpendingReport, Transaction } from "../../core/types.js";
 
 function tx(date: string, merchant: string, amount: number, pending = false): Transaction {
@@ -74,7 +75,6 @@ test("open cycle on the 10th counts previous partial's pending in the new budget
 });
 
 test("Cal 2553 10.12.26: two EV Edge ₪175 pending on the 10th both enter the new cycle", () => {
-  // Real header: עסקאות בתהליך קליטה 350.00 ₪ — two identical pending rows, not one.
   const prevPartial = [
     tx("2026-12-10", 'אי.וי. אדג\' בע"מ', 175, true),
     tx("2026-12-10", 'אי.וי. אדג\' בע"מ', 175, true),
@@ -90,29 +90,21 @@ test("Cal 2553 10.12.26: two EV Edge ₪175 pending on the 10th both enter the n
   assert.equal(report.total_spent, 350);
 });
 
-test("upload/finalize strips spill from the closed partial and keeps twins for the open cycle", () => {
+test("closed statement view hides spill; open cycle still sees it from the full report", () => {
   const rows = [
     tx("2026-12-10", 'אי.וי. אדג\' בע"מ', 175, true),
     tx("2026-12-10", 'אי.וי. אדג\' בע"מ', 175, true),
     tx("2026-12-08", "סופר פארם ביג פולג", 74.1, false),
   ];
-  const { kept, spill } = partitionSpilloverToNextCycle(rows, "2026-12-10");
-  assert.equal(kept.length, 1);
-  assert.equal(spill.length, 2);
-
-  const closed = detachNextCycleSpillover(
-    provisionalReport(rows, "2026-12-10"),
-    new Date(2026, 11, 10),
-  );
+  const full = provisionalReport(rows, "2026-12-10");
+  const closed = withoutSpilloverForClosedStatement(full, "2026-12-10");
   assert.equal(closed.transaction_count, 1);
   assert.equal(closed.total_spent, 74.1);
-  const storedSpill = closed.metadata.next_cycle_transactions as Transaction[];
-  assert.equal(storedSpill.length, 2);
 
   const openTxs = sourceTxsForOpenCycle(
     "2026-12-10",
     [],
-    nextCycleTxsFromPreviousReport(closed, "2026-12-10"),
+    nextCycleTxsFromPreviousReport(full, "2026-12-10"),
   );
   assert.equal(openTxs.length, 2);
   assert.equal(
@@ -121,15 +113,56 @@ test("upload/finalize strips spill from the closed partial and keeps twins for t
   );
 });
 
-test("mid-cycle upload keeps pending on the partial until billing day", () => {
+test("restoreDetachedSpill puts metadata rows back so an empty marker cannot hide them", () => {
+  const kept = [tx("2026-12-08", "סופר פארם ביג פולג", 74.1, false)];
+  const spill = [
+    tx("2026-12-10", 'אי.וי. אדג\' בע"מ', 175, true),
+    tx("2026-12-10", 'אי.וי. אדג\' בע"מ', 175, true),
+  ];
+  const stripped: SpendingReport = {
+    ...provisionalReport(kept, "2026-12-10"),
+    metadata: {
+      billing_date: "2026-12-10",
+      provisional: true,
+      next_cycle_transactions: spill,
+    },
+  };
+  const restored = restoreDetachedSpill(stripped);
+  assert.equal(restored.metadata.next_cycle_transactions, undefined);
+  assert.equal(restored.transaction_count, 3);
+
+  const emptyMarker: SpendingReport = {
+    ...provisionalReport(kept, "2026-12-10"),
+    metadata: {
+      billing_date: "2026-12-10",
+      provisional: true,
+      next_cycle_transactions: [],
+    },
+  };
+  // Empty marker must not block the filter fallback on remaining rows.
+  assert.equal(nextCycleTxsFromPreviousReport(emptyMarker, "2026-12-10").length, 0);
+  assert.equal(nextCycleTxsFromPreviousReport(restored, "2026-12-10").length, 2);
+});
+
+test("mid-cycle provisional keeps pending on the statement view", () => {
   const rows = [
     tx("2026-06-12", "Cafe", 40, true),
     tx("2026-06-11", "Shop", 90, false),
   ];
-  const stillOpen = detachNextCycleSpillover(
+  const stillOpen = withoutSpilloverForClosedStatement(
     provisionalReport(rows, "2026-07-10"),
-    new Date(2026, 5, 13),
+    "2026-06-13",
   );
   assert.equal(stillOpen.transaction_count, 2);
-  assert.equal(stillOpen.metadata.next_cycle_transactions, undefined);
+});
+
+test("partition splits twins into spill without collapsing them", () => {
+  const rows = [
+    tx("2026-12-10", 'אי.וי. אדג\' בע"מ', 175, true),
+    tx("2026-12-10", 'אי.וי. אדג\' בע"מ', 175, true),
+    tx("2026-12-08", "סופר פארם ביג פולג", 74.1, false),
+  ];
+  const { kept, spill } = partitionSpilloverToNextCycle(rows, "2026-12-10");
+  assert.equal(kept.length, 1);
+  assert.equal(spill.length, 2);
 });

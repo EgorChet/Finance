@@ -20,7 +20,10 @@ import { applyExclusions } from "./exclusions.js";
 import { dedupeAcrossSnapshots, normalizeForeignCharges, shouldSkipNonSpendRow } from "../utils/fx.js";
 import { prefetchRatesForPending } from "../utils/fxRates.js";
 import { getFinalizeVersion } from "./finalizeVersion.js";
-import { partitionSpilloverToNextCycle } from "../../../core/spending/pace.js";
+import {
+  restoreDetachedSpill,
+  withoutSpilloverForClosedStatement,
+} from "../../../core/spending/pace.js";
 
 /** Default billing keys for pace baseline: current + 3 past months. */
 export const DEFAULT_PACE_MONTHS = 7;
@@ -115,42 +118,22 @@ export function householdCalendarDate(today = new Date()): string {
 }
 
 /**
- * Once the statement's billing day arrives, pending / next-cycle rows leave the closed
- * cycle totals and sit on metadata.next_cycle_transactions for the open cycle.
- * Runs on upload finalize and again when serving an already-stored partial.
+ * Closed-cycle view: after billing day, hide pending / next-cycle rows from this
+ * statement's totals. Storage keeps the full list so the open cycle can read them.
  */
-export function detachNextCycleSpillover(
-  report: SpendingReport,
-  today = new Date(),
-): SpendingReport {
-  if (report.metadata?.provisional !== true) return report;
-  if (Array.isArray(report.metadata.next_cycle_transactions)) return report;
-  const billing =
-    typeof report.metadata.billing_date === "string"
-      ? report.metadata.billing_date.slice(0, 10)
-      : "";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(billing)) return report;
-  if (householdCalendarDate(today) < billing) return report;
-
-  const { kept, spill } = partitionSpilloverToNextCycle(report.transactions, billing);
-  return rebuildReportSummaries({
-    ...report,
-    transactions: kept,
-    metadata: {
-      ...report.metadata,
-      next_cycle_transactions: spill,
-    },
-  });
+export function closedStatementView(report: SpendingReport, today = new Date()): SpendingReport {
+  return withoutSpilloverForClosedStatement(report, householdCalendarDate(today));
 }
 
-export function finalizeReport(report: SpendingReport, today = new Date()): SpendingReport {
+export function finalizeReport(report: SpendingReport): SpendingReport {
   const pendingCurrencies = pendingCurrenciesFromMetadata(report.metadata);
-  const kept = dropPendingDuplicates(report.transactions).filter(
+  const withRestored = restoreDetachedSpill(report);
+  const kept = dropPendingDuplicates(withRestored.transactions).filter(
     (tx) => !shouldSkipNonSpendRow(tx.charge_amount, tx.merchant_he, tx.notes, tx.transaction_type_he),
   );
-  const base = kept.length !== report.transactions.length
-    ? rebuildReportSummaries({ ...report, transactions: kept })
-    : report;
+  const base = kept.length !== withRestored.transactions.length
+    ? rebuildReportSummaries({ ...withRestored, transactions: kept })
+    : withRestored;
   const { transactions: normalizedTxs, changed } = normalizeForeignCharges(
     base.transactions,
     pendingCurrencies,
@@ -158,66 +141,59 @@ export function finalizeReport(report: SpendingReport, today = new Date()): Spen
   const withFx = changed
     ? rebuildReportSummaries({ ...base, transactions: normalizedTxs })
     : base;
-  const finalized = applyRegularAliases(
-    applyAdjustments(applyExclusions(augmentReport(remapLegacyCategories(withFx)))),
-  );
-  return detachNextCycleSpillover(finalized, today);
+  return applyRegularAliases(applyAdjustments(applyExclusions(augmentReport(remapLegacyCategories(withFx)))));
 }
 
-export async function finalizeReportAsync(
-  report: SpendingReport,
-  today = new Date(),
-): Promise<SpendingReport> {
-  await prefetchRatesForPending(report.transactions);
-  return finalizeReport(report, today);
+export async function finalizeReportAsync(report: SpendingReport): Promise<SpendingReport> {
+  await prefetchRatesForPending(restoreDetachedSpill(report).transactions);
+  return finalizeReport(report);
 }
 
-export function getFinalizedReport(
-  entry: StatementEntry,
-  version: string,
-  today = new Date(),
-): SpendingReport {
+export function getFinalizedReport(entry: StatementEntry, version: string): SpendingReport {
   let report: SpendingReport;
   if (entry.finalize_version === version) {
     const mk = memoKey(entry.billing_key, version);
     const cached = finalizedMemo.get(mk);
     report = cached ?? entry.report;
   } else {
-    report = finalizeReport(entry.report, today);
+    report = finalizeReport(entry.report);
   }
-  const forDetach =
-    entry.provisional === true && report.metadata?.provisional !== true
-      ? { ...report, metadata: { ...report.metadata, provisional: true } }
-      : report;
-  const detached =
-    entry.provisional === true ? detachNextCycleSpillover(forDetach, today) : report;
-  if (detached !== report || detached !== entry.report) {
-    entry.report = detached;
+  const restored = restoreDetachedSpill(report);
+  if (restored !== report || restored !== entry.report) {
+    entry.report = restored;
+  }
+  if (entry.provisional === true) {
+    const view = closedStatementView(restored);
     entry.summary = {
-      total: detached.total_spent,
-      transaction_count: detached.transaction_count,
+      total: view.total_spent,
+      transaction_count: view.transaction_count,
+    };
+  } else if (restored !== report) {
+    entry.summary = {
+      total: restored.total_spent,
+      transaction_count: restored.transaction_count,
     };
   }
-  finalizedMemo.set(memoKey(entry.billing_key, version), detached);
-  return detached;
+  finalizedMemo.set(memoKey(entry.billing_key, version), restored);
+  return restored;
 }
 
 export async function persistFinalizedStatementAsync(
   entry: StatementEntry,
   version: string,
-  today = new Date(),
 ): Promise<void> {
-  entry.report = await finalizeReportAsync(entry.report, today);
+  entry.report = await finalizeReportAsync(entry.report);
   entry.finalize_version = version;
+  const view = entry.provisional === true ? closedStatementView(entry.report) : entry.report;
   entry.summary = {
-    total: entry.report.total_spent,
-    transaction_count: entry.report.transaction_count,
+    total: view.total_spent,
+    transaction_count: view.transaction_count,
   };
   finalizedMemo.set(memoKey(entry.billing_key, version), entry.report);
 }
 
-/** Persist spill-detach for provisionals whose billing day has already arrived. */
-export function ensureProvisionalSpillDetached(
+/** Merge any #238 detached spill back into transactions and refresh closed-cycle summaries. */
+export function ensureProvisionalSpillRestored(
   data: StatementsData,
   version: string,
   today = new Date(),
@@ -225,18 +201,29 @@ export function ensureProvisionalSpillDetached(
   let changed = false;
   for (const entry of Object.values(data.statements)) {
     if (entry.provisional !== true) continue;
-    if (Array.isArray(entry.report.metadata?.next_cycle_transactions)) continue;
+    const hadDetach = Array.isArray(entry.report.metadata?.next_cycle_transactions);
     const before = entry.report.transactions.length;
-    getFinalizedReport(entry, version, today);
+    getFinalizedReport(entry, version);
+    const view = closedStatementView(entry.report, today);
+    const nextSummary = {
+      total: view.total_spent,
+      transaction_count: view.transaction_count,
+    };
     if (
-      Array.isArray(entry.report.metadata?.next_cycle_transactions) ||
-      entry.report.transactions.length !== before
+      hadDetach ||
+      entry.report.transactions.length !== before ||
+      entry.summary?.total !== nextSummary.total ||
+      entry.summary?.transaction_count !== nextSummary.transaction_count
     ) {
+      entry.summary = nextSummary;
       changed = true;
     }
   }
   return changed;
 }
+
+/** @deprecated Use ensureProvisionalSpillRestored */
+export const ensureProvisionalSpillDetached = ensureProvisionalSpillRestored;
 
 function billingKey(dateStr: string | undefined): string {
   if (!dateStr || !/^\d{4}-\d{2}-\d{2}/.test(dateStr)) return "unknown";
@@ -296,7 +283,7 @@ export function recentBillingKeys(data: StatementsData, count: number): string[]
     .map((m) => m.key);
 }
 
-export function summaryRows(data: StatementsData, version: string) {
+export function summaryRows(data: StatementsData, version: string, today = new Date()) {
   return monthCatalog(data).map((m) => {
     const entry = data.statements[m.key];
     if (entry.finalize_version === version && entry.summary) {
@@ -309,7 +296,7 @@ export function summaryRows(data: StatementsData, version: string) {
         partial: entry.provisional === true,
       };
     }
-    const report = getFinalizedReport(entry, version);
+    const report = closedStatementView(getFinalizedReport(entry, version), today);
     return {
       month: m.label,
       billing_date: m.billing_date,
