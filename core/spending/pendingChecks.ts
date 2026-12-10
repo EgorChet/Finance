@@ -22,7 +22,8 @@ const WINDOW_DAYS = 3;
 /** A hold that is still alone after this many days is worth a look. */
 const STALE_DAYS = 5;
 
-function isBeingReceived(tx: Transaction): boolean {
+/** A row Cal still shows as "being received" (עסקה בקליטה / בתהליך קליטה). */
+export function isBeingReceived(tx: Transaction): boolean {
   return /קליטה/.test(`${tx.notes ?? ""} ${tx.transaction_type_he ?? ""}`);
 }
 
