@@ -38,6 +38,7 @@ import {
   isCycleMonthKey,
   mergeMonthsWithOpenCycles,
   previousCycleStart,
+  nextCycleTxsFromPreviousReport,
   sourceTxsForOpenCycle,
 } from "./spending/pace.js";
 import {
@@ -148,7 +149,7 @@ export function computeSpendingSummary(input: SummaryInputs): SpendingSummary {
     const txs = sourceTxsForOpenCycle(
       cycleStart,
       partialReport?.transactions ?? [],
-      prevReport?.transactions ?? [],
+      nextCycleTxsFromPreviousReport(prevReport, cycleStart),
     );
     manualUsed = effectiveManualCycleSpend(cycleStart, {
       statementSavedAt: partial?.saved_at ?? null,

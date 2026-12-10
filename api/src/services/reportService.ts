@@ -20,6 +20,7 @@ import { applyExclusions } from "./exclusions.js";
 import { dedupeAcrossSnapshots, normalizeForeignCharges, shouldSkipNonSpendRow } from "../utils/fx.js";
 import { prefetchRatesForPending } from "../utils/fxRates.js";
 import { getFinalizeVersion } from "./finalizeVersion.js";
+import { partitionSpilloverToNextCycle } from "../../../core/spending/pace.js";
 
 /** Default billing keys for pace baseline: current + 3 past months. */
 export const DEFAULT_PACE_MONTHS = 7;
@@ -103,7 +104,46 @@ export function dropPendingDuplicates(transactions: Transaction[]): Transaction[
   return drop.size ? transactions.filter((tx) => !drop.has(tx)) : transactions;
 }
 
-export function finalizeReport(report: SpendingReport): SpendingReport {
+/** Calendar YYYY-MM-DD in the household timezone (Israel). */
+export function householdCalendarDate(today = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jerusalem",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(today);
+}
+
+/**
+ * Once the statement's billing day arrives, pending / next-cycle rows leave the closed
+ * cycle totals and sit on metadata.next_cycle_transactions for the open cycle.
+ * Runs on upload finalize and again when serving an already-stored partial.
+ */
+export function detachNextCycleSpillover(
+  report: SpendingReport,
+  today = new Date(),
+): SpendingReport {
+  if (report.metadata?.provisional !== true) return report;
+  if (Array.isArray(report.metadata.next_cycle_transactions)) return report;
+  const billing =
+    typeof report.metadata.billing_date === "string"
+      ? report.metadata.billing_date.slice(0, 10)
+      : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(billing)) return report;
+  if (householdCalendarDate(today) < billing) return report;
+
+  const { kept, spill } = partitionSpilloverToNextCycle(report.transactions, billing);
+  return rebuildReportSummaries({
+    ...report,
+    transactions: kept,
+    metadata: {
+      ...report.metadata,
+      next_cycle_transactions: spill,
+    },
+  });
+}
+
+export function finalizeReport(report: SpendingReport, today = new Date()): SpendingReport {
   const pendingCurrencies = pendingCurrenciesFromMetadata(report.metadata);
   const kept = dropPendingDuplicates(report.transactions).filter(
     (tx) => !shouldSkipNonSpendRow(tx.charge_amount, tx.merchant_he, tx.notes, tx.transaction_type_he),
@@ -118,38 +158,84 @@ export function finalizeReport(report: SpendingReport): SpendingReport {
   const withFx = changed
     ? rebuildReportSummaries({ ...base, transactions: normalizedTxs })
     : base;
-  return applyRegularAliases(applyAdjustments(applyExclusions(augmentReport(remapLegacyCategories(withFx)))));
+  const finalized = applyRegularAliases(
+    applyAdjustments(applyExclusions(augmentReport(remapLegacyCategories(withFx)))),
+  );
+  return detachNextCycleSpillover(finalized, today);
 }
 
-export async function finalizeReportAsync(report: SpendingReport): Promise<SpendingReport> {
+export async function finalizeReportAsync(
+  report: SpendingReport,
+  today = new Date(),
+): Promise<SpendingReport> {
   await prefetchRatesForPending(report.transactions);
-  return finalizeReport(report);
+  return finalizeReport(report, today);
 }
 
-export function getFinalizedReport(entry: StatementEntry, version: string): SpendingReport {
+export function getFinalizedReport(
+  entry: StatementEntry,
+  version: string,
+  today = new Date(),
+): SpendingReport {
+  let report: SpendingReport;
   if (entry.finalize_version === version) {
     const mk = memoKey(entry.billing_key, version);
     const cached = finalizedMemo.get(mk);
-    if (cached) return cached;
-    finalizedMemo.set(mk, entry.report);
-    return entry.report;
+    report = cached ?? entry.report;
+  } else {
+    report = finalizeReport(entry.report, today);
   }
-  const finalized = finalizeReport(entry.report);
-  finalizedMemo.set(memoKey(entry.billing_key, version), finalized);
-  return finalized;
+  const forDetach =
+    entry.provisional === true && report.metadata?.provisional !== true
+      ? { ...report, metadata: { ...report.metadata, provisional: true } }
+      : report;
+  const detached =
+    entry.provisional === true ? detachNextCycleSpillover(forDetach, today) : report;
+  if (detached !== report || detached !== entry.report) {
+    entry.report = detached;
+    entry.summary = {
+      total: detached.total_spent,
+      transaction_count: detached.transaction_count,
+    };
+  }
+  finalizedMemo.set(memoKey(entry.billing_key, version), detached);
+  return detached;
 }
 
 export async function persistFinalizedStatementAsync(
   entry: StatementEntry,
   version: string,
+  today = new Date(),
 ): Promise<void> {
-  entry.report = await finalizeReportAsync(entry.report);
+  entry.report = await finalizeReportAsync(entry.report, today);
   entry.finalize_version = version;
   entry.summary = {
     total: entry.report.total_spent,
     transaction_count: entry.report.transaction_count,
   };
   finalizedMemo.set(memoKey(entry.billing_key, version), entry.report);
+}
+
+/** Persist spill-detach for provisionals whose billing day has already arrived. */
+export function ensureProvisionalSpillDetached(
+  data: StatementsData,
+  version: string,
+  today = new Date(),
+): boolean {
+  let changed = false;
+  for (const entry of Object.values(data.statements)) {
+    if (entry.provisional !== true) continue;
+    if (Array.isArray(entry.report.metadata?.next_cycle_transactions)) continue;
+    const before = entry.report.transactions.length;
+    getFinalizedReport(entry, version, today);
+    if (
+      Array.isArray(entry.report.metadata?.next_cycle_transactions) ||
+      entry.report.transactions.length !== before
+    ) {
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 function billingKey(dateStr: string | undefined): string {

@@ -131,6 +131,7 @@ import {
   formatOverviewMonthLabel,
   mergeMonthsWithOpenCycles,
   partialStatementSavedAtForCycle,
+  nextCycleTxsFromPreviousReport,
   previousCycleStart,
   pruneStaleManualCycleSpend,
   sourceTxsForOpenCycle,
@@ -364,11 +365,11 @@ const overviewLink = computed(() => {
   return { name: "overview" as const, query: { month: currentMonthKey.value } };
 });
 
-async function loadPartialTxs(key: string): Promise<Transaction[]> {
+async function loadPartialReport(key: string): Promise<SpendingReport | null> {
   try {
-    return (await fetchReport(auth.isDemo, key, auth.token || undefined)).transactions;
+    return await fetchReport(auth.isDemo, key, auth.token || undefined);
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -378,12 +379,15 @@ async function buildCycleReportForKey(monthKey: string): Promise<SpendingReport>
   const partial = findPartialMonth(months.value, start, cycleDay.value);
   const prevPartial = findPartialMonth(months.value, previousCycleStart(start, cycleDay.value), cycleDay.value);
   const statementAt = partial?.saved_at ?? null;
-  const ownTxs = partial ? await loadPartialTxs(partial.key) : [];
-  const prevTxs = prevPartial && prevPartial.key !== partial?.key ? await loadPartialTxs(prevPartial.key) : [];
-  const txs = sourceTxsForOpenCycle(start, ownTxs, prevTxs);
+  const ownReport = partial ? await loadPartialReport(partial.key) : null;
+  const prevReport =
+    prevPartial && prevPartial.key !== partial?.key ? await loadPartialReport(prevPartial.key) : null;
+  const ownTxs = ownReport?.transactions ?? [];
+  const prevSpill = nextCycleTxsFromPreviousReport(prevReport, start);
+  const txs = sourceTxsForOpenCycle(start, ownTxs, prevSpill);
   pruneStaleManualCycleSpend(start, {
     statementSavedAt: statementAt,
-    hasStatementSpend: ownTxs.length > 0 || prevTxs.length > 0,
+    hasStatementSpend: ownTxs.length > 0 || prevSpill.length > 0,
   });
   return buildCycleReport(txs, start, end, {
     includeFixed: loadPaceIncludeFixed(),

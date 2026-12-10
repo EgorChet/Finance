@@ -136,6 +136,7 @@ import {
   formatOverviewMonthLabel,
   mergeMonthsWithOpenCycles,
   partialStatementSavedAtForCycle,
+  nextCycleTxsFromPreviousReport,
   previousCycleStart,
   pruneStaleManualCycleSpend,
   sourceTxsForOpenCycle,
@@ -602,14 +603,15 @@ async function buildLocalCycleReport(monthKey: string): Promise<SpendingReport> 
   const prevPartial = findPartialMonth(months.value, previousCycleStart(start, cycleDay.value), cycleDay.value);
   const statementAt = partial?.saved_at ?? null;
   const ownTxs = partial ? (await loadPartialReport(partial.key))?.transactions ?? [] : [];
-  const prevTxs =
+  const prevReport =
     prevPartial && prevPartial.key !== partial?.key
-      ? (await loadPartialReport(prevPartial.key))?.transactions ?? []
-      : [];
-  const txs = sourceTxsForOpenCycle(start, ownTxs, prevTxs);
+      ? await loadPartialReport(prevPartial.key)
+      : null;
+  const prevSpill = nextCycleTxsFromPreviousReport(prevReport, start);
+  const txs = sourceTxsForOpenCycle(start, ownTxs, prevSpill);
   pruneStaleManualCycleSpend(start, {
     statementSavedAt: statementAt,
-    hasStatementSpend: ownTxs.length > 0 || prevTxs.length > 0,
+    hasStatementSpend: ownTxs.length > 0 || prevSpill.length > 0,
   });
   return buildCycleReport(txs, start, end, {
     includeFixed: loadPaceIncludeFixed(),

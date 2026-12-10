@@ -12,6 +12,7 @@ import {
   isCachedFile,
   monthCatalog,
   rememberReport,
+  ensureProvisionalSpillDetached,
   repairMiskeyedStatements,
   isSafeStatementKey,
   applyMerchantRules,
@@ -264,7 +265,9 @@ router.get("/summary", async (req, res) => {
 async function loadStatementsRepaired(): Promise<Awaited<ReturnType<typeof readStatements>>> {
   const data = await readStatements();
   const repaired = repairMiskeyedStatements(data);
-  if (repaired > 0) {
+  const version = await getFinalizeVersion();
+  const spilled = ensureProvisionalSpillDetached(data, version, householdNow());
+  if (repaired > 0 || spilled) {
     await writeStatements(data);
   }
   return data;
