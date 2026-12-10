@@ -75,13 +75,20 @@
             {{ t("Skip this cycle") }}
             <small>{{ t("Release the money until the next cycle. If it comes anyway, it is just charged.") }}</small>
           </span>
-          <ToggleSwitch v-model="editing.skip" />
+          <ToggleSwitch :model-value="editing.skip" @update:model-value="setSkip" />
+        </label>
+        <label v-if="editing.on && canDup" class="sheet-toggle-row">
+          <span class="sheet-toggle-text">
+            {{ t("Duplicate in this cycle") }}
+            <small>{{ t("Set aside twice — e.g. a missed month catching up. Clears next cycle.") }}</small>
+          </span>
+          <ToggleSwitch :model-value="editing.dup" @update:model-value="setDup" />
         </label>
         <SheetAmountInput
           v-model="editing.amount"
           label="Amount"
-          :placeholder="String(Math.round(editingEstimate))"
-          :hint="t('Leave empty to use the learned amount (~{amount}).', { amount: formatIlsWhole(editingEstimate) })"
+          :placeholder="String(Math.round(editingEstimate * (editing.dup ? 2 : 1)))"
+          :hint="t('Leave empty to use the learned amount (~{amount}).', { amount: formatIlsWhole(editingEstimate * (editing.dup ? 2 : 1)) })"
         />
         <label class="sheet-field">
           <span class="sheet-field__label">{{ t("Name for these charges") }}</span>
@@ -165,7 +172,7 @@ const cycleTxs = ref<Transaction[]>([]);
 const cycle = ref<{ start: string; end: string; today: string } | null>(null);
 const saving = ref(false);
 const error = ref("");
-const editing = ref<{ id: string; on: boolean; amount: number; alias: string; skip: boolean } | null>(null);
+const editing = ref<{ id: string; on: boolean; amount: number; alias: string; skip: boolean; dup: boolean } | null>(null);
 const configured = ref<ConfiguredCharge[]>([]);
 const budget = ref<number | null>(null);
 
@@ -218,8 +225,13 @@ const statuses = computed((): Map<string, RegularChargeStatus> => {
   if (!cycle.value) return new Map();
   const amountsOnly: RegularChargeOverrides = {};
   for (const [id, o] of Object.entries(overrides.value)) {
-    if (o.amount || o.custom || o.skipCycle) {
-      amountsOnly[id] = { ...(o.custom ? { custom: o.custom } : {}), ...(o.amount ? { amount: o.amount } : {}), ...(o.skipCycle ? { skipCycle: o.skipCycle } : {}) };
+    if (o.amount || o.custom || o.skipCycle || o.dupCycle) {
+      amountsOnly[id] = {
+        ...(o.custom ? { custom: o.custom } : {}),
+        ...(o.amount ? { amount: o.amount } : {}),
+        ...(o.skipCycle ? { skipCycle: o.skipCycle } : {}),
+        ...(o.dupCycle ? { dupCycle: o.dupCycle } : {}),
+      };
     }
   }
   const list = regularChargesForCycle(
@@ -248,7 +260,11 @@ const rows = computed(() =>
     else if (covered.value.has(rule.id)) pill = { label: t("Counted in Recurring"), cls: "ended" };
     else if (s?.state === "posted") pill = { label: `${t("Charged")} ${s.date ? shortDate(s.date) : ""}`.trim(), cls: "active" };
     else if (s?.state === "due") {
-      pill = { label: s.late ? t("Late · set aside") : t("Set aside"), cls: "upcoming" };
+      const doubled = !!cycle.value && overrides.value[rule.id]?.dupCycle === cycle.value.start;
+      pill = {
+        label: doubled ? t("Two · set aside") : s.late ? t("Late · set aside") : t("Set aside"),
+        cls: "upcoming",
+      };
       if (s.date) when = s.late ? t("was due {date}", { date: shortDate(s.date) }) : `≈ ${shortDate(s.date)}`;
     } else if (s?.state === "later" && s.date) {
       // Expected after this cycle ends: not set aside now.
@@ -315,15 +331,40 @@ const editingEstimate = computed(() => {
 /** Skipping makes sense while the bill is waiting to be charged this cycle (or already skipped). */
 const canSkip = computed(() => {
   const e = editing.value;
-  if (!e || !cycle.value) return false;
+  if (!e || !cycle.value || e.dup) return false;
   const st = statuses.value.get(e.id)?.state;
   return st === "due" || st === "skipped" || e.skip;
 });
 
+/** Two charges this cycle (catch-up) — same window as skip, mutually exclusive. */
+const canDup = computed(() => {
+  const e = editing.value;
+  if (!e || !cycle.value || e.skip) return false;
+  const st = statuses.value.get(e.id)?.state;
+  return st === "due" || st === "missed" || st === "later" || e.dup;
+});
+
+function setSkip(on: boolean) {
+  if (!editing.value) return;
+  editing.value = { ...editing.value, skip: on, dup: on ? false : editing.value.dup };
+}
+
+function setDup(on: boolean) {
+  if (!editing.value) return;
+  editing.value = { ...editing.value, dup: on, skip: on ? false : editing.value.skip };
+}
+
 function startEdit(id: string) {
   error.value = "";
   const o = overrides.value[id] ?? {};
-  editing.value = { id, on: !o.off, amount: o.amount ?? 0, alias: o.alias ?? "", skip: !!cycle.value && o.skipCycle === cycle.value.start };
+  editing.value = {
+    id,
+    on: !o.off,
+    amount: o.amount ?? 0,
+    alias: o.alias ?? "",
+    skip: !!cycle.value && o.skipCycle === cycle.value.start,
+    dup: !!cycle.value && o.dupCycle === cycle.value.start,
+  };
 }
 
 async function saveEdit() {
@@ -334,10 +375,20 @@ async function saveEdit() {
   // A confirmed bill keeps its entry (that entry is what makes it a bill).
   const custom = overrides.value[e.id]?.custom;
   const alias = e.alias.trim();
-  // "Skip this cycle" only holds for the cycle that is open now; saving always drops an old one.
+  // Skip / duplicate only hold for the cycle that is open now; saving always drops an old one.
   const skipCycle = e.skip && cycle.value ? cycle.value.start : null;
-  if (e.on && amount == null && !custom && !alias && !skipCycle) delete next[e.id];
-  else next[e.id] = { ...(custom ? { custom } : {}), ...(e.on ? {} : { off: true }), ...(amount != null ? { amount } : {}), ...(alias ? { alias } : {}), ...(skipCycle ? { skipCycle } : {}) };
+  const dupCycle = e.dup && cycle.value ? cycle.value.start : null;
+  if (e.on && amount == null && !custom && !alias && !skipCycle && !dupCycle) delete next[e.id];
+  else {
+    next[e.id] = {
+      ...(custom ? { custom } : {}),
+      ...(e.on ? {} : { off: true }),
+      ...(amount != null ? { amount } : {}),
+      ...(alias ? { alias } : {}),
+      ...(skipCycle ? { skipCycle } : {}),
+      ...(dupCycle ? { dupCycle } : {}),
+    };
+  }
   saving.value = true;
   error.value = "";
   try {

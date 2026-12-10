@@ -47,6 +47,8 @@ export interface RegularChargeRule {
   irregular?: boolean;
   /** Start date (YYYY-MM-DD) of the one cycle in which nothing is set aside for this bill. */
   skipCycle?: string;
+  /** Start date of the one cycle where two charges are expected — set aside 2× until both post. */
+  dupCycle?: string;
   /** Used until there's history, or when you set an amount by hand. */
   defaultAmount: number;
   estimate: RegularChargeEstimate;
@@ -60,6 +62,8 @@ export interface RegularChargeOverride {
   custom?: { name: string; merchant: string; /** Set aside every cycle until it comes, like nails. */ irregular?: boolean };
   /** Start date of the one cycle you released this bill for ("skip this cycle"); an old date does nothing. */
   skipCycle?: string;
+  /** Start date of the one cycle where two charges are expected (e.g. a missed month catching up). */
+  dupCycle?: string;
   /** A suggestion you declined — not asked again. */
   dismissed?: boolean;
   /** A name for this bill's charges, shown instead of the bank's wording (e.g. "Barber"). */
@@ -122,9 +126,11 @@ export function allRegularCharges(overrides?: RegularChargeOverrides | null): Re
 /** Rules in effect: defaults minus the ones switched off, with hand-set amounts applied. */
 export function resolveRegularCharges(overrides?: RegularChargeOverrides | null): RegularChargeRule[] {
   return allRegularCharges(overrides).filter((r) => !overrides?.[r.id]?.off).map((r) => {
-    const amount = overrides?.[r.id]?.amount;
-    const skipCycle = overrides?.[r.id]?.skipCycle;
-    const base = skipCycle ? { ...r, skipCycle } : r;
+    const o = overrides?.[r.id];
+    const amount = o?.amount;
+    let base = r;
+    if (o?.skipCycle) base = { ...base, skipCycle: o.skipCycle };
+    if (o?.dupCycle) base = { ...base, dupCycle: o.dupCycle };
     return amount != null && amount > 0 ? { ...base, defaultAmount: amount, fixedAmount: true } as RegularChargeRule & { fixedAmount: true } : base;
   });
 }
@@ -281,12 +287,22 @@ export function regularChargesForCycle(
     const mine = all.filter((tx) => matchRegularCharge(tx, rules)?.id === rule.id);
     const posted = mine.filter((tx) => inCycle.has(tx) || (tx.date.slice(0, 10) >= cycleStart && tx.date.slice(0, 10) <= cycleEnd));
     const base = { id: rule.id, name: rule.name, everyMonths: rule.everyMonths };
-    if (posted.length) {
-      const amount = roundMoney(posted.reduce((s, tx) => s + effectiveSpend(tx), 0));
-      const date = posted.map((tx) => tx.date.slice(0, 10)).sort().pop() ?? null;
-      return { ...base, state: "posted" as const, amount, date, late: false, basis: "charged" };
-    }
     const past = postings(mine.filter((tx) => tx.date.slice(0, 10) < cycleStart));
+    const dupThisCycle = rule.dupCycle === cycleStart;
+    if (posted.length) {
+      const charged = roundMoney(posted.reduce((s, tx) => s + effectiveSpend(tx), 0));
+      const date = posted.map((tx) => tx.date.slice(0, 10)).sort().pop() ?? null;
+      // Two expected this cycle: keep setting aside the remainder until both have posted.
+      if (dupThisCycle && rule.skipCycle !== cycleStart) {
+        const unit = estimateAmount(rule, past, null).amount;
+        const target = roundMoney(unit * 2);
+        const left = roundMoney(target - charged);
+        if (left > 1) {
+          return { ...base, state: "due" as const, amount: left, date, late: false, basis: "second charge this cycle" };
+        }
+      }
+      return { ...base, state: "posted" as const, amount: charged, date, late: false, basis: "charged" };
+    }
     // Released by hand for this cycle only: nothing is set aside; if it does come, it is charged (posted above).
     if (rule.skipCycle === cycleStart) {
       const est = estimateAmount(rule, past, null);
@@ -294,7 +310,8 @@ export function regularChargesForCycle(
     }
     if (rule.irregular) {
       const est = estimateAmount(rule, past, null);
-      return { ...base, state: "due" as const, amount: est.amount, date: null, late: false, basis: est.basis };
+      const amount = dupThisCycle ? roundMoney(est.amount * 2) : est.amount;
+      return { ...base, state: "due" as const, amount, date: null, late: false, basis: dupThisCycle ? "two this cycle" : est.basis };
     }
     if (!past.length) {
       // Never on the card yet (e.g. a subscription not started) — nothing to hold until it shows up.
@@ -314,12 +331,21 @@ export function regularChargesForCycle(
     }
     const est = estimateAmount(rule, past, expected);
     // Within this cycle: too late to still be coming — release; if it comes, it's just charged.
-    if (today && expected < today && daysApart(expected, today) > LATE_RELEASE_DAYS) {
+    // (Duplicate-this-cycle still holds 2× even when the first date is late — both may still land.)
+    if (!dupThisCycle && today && expected < today && daysApart(expected, today) > LATE_RELEASE_DAYS) {
       return { ...base, state: "missed" as const, amount: est.amount, date: expected, late: true, basis: est.basis };
     }
     const dueBy = rule.earlyWindowDays ? addDays(cycleEnd, rule.earlyWindowDays) : cycleEnd;
-    const state = expected <= dueBy ? "due" : "later";
-    return { ...base, state, amount: est.amount, date: expected, late: !!(today && expected < today), basis: est.basis };
+    const state = expected <= dueBy || dupThisCycle ? "due" : "later";
+    const amount = state === "due" && dupThisCycle ? roundMoney(est.amount * 2) : est.amount;
+    return {
+      ...base,
+      state,
+      amount,
+      date: expected,
+      late: !!(today && expected < today),
+      basis: state === "due" && dupThisCycle ? "two this cycle" : est.basis,
+    };
   });
 }
 
