@@ -56,3 +56,20 @@ test("open cycle on the 10th counts previous partial's pending in the new budget
   assert.equal(report.total_spent, 194.1);
   assert.ok(report.transactions.every((t) => /קליטה/.test(`${t.notes}${t.transaction_type_he}`)));
 });
+
+test("Cal 2553 10.12.26: two EV Edge ₪175 pending on the 10th both enter the new cycle", () => {
+  // Real header: עסקאות בתהליך קליטה 350.00 ₪ — two identical pending rows, not one.
+  const prevPartial = [
+    tx("2026-12-10", 'אי.וי. אדג\' בע"מ', 175, true),
+    tx("2026-12-10", 'אי.וי. אדג\' בע"מ', 175, true),
+    tx("2026-12-08", "סופר פארם ביג פולג", 74.1, false),
+  ];
+  const txs = sourceTxsForOpenCycle("2026-12-10", [], prevPartial);
+  assert.equal(txs.length, 2);
+  const report = buildCycleReport(txs, "2026-12-10", "2027-01-09", {
+    includeFixed: false,
+    today: new Date(2026, 11, 10),
+  });
+  assert.equal(report.transaction_count, 2);
+  assert.equal(report.total_spent, 350);
+});

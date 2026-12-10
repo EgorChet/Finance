@@ -13,7 +13,7 @@ import {
 } from "../household/fixedCharges.js";
 import { billingCycleLabel, openCycleTabLabel, roundMoney } from "../utils/format.js";
 import { dateLocaleTag } from "../utils/displayLocale.js";
-import { dedupeTransactionSnapshots, effectiveSpend, filterSpendTransactions } from "../utils/transaction.js";
+import { dedupeAcrossSnapshots, effectiveSpend, filterSpendTransactions } from "../utils/transaction.js";
 import { isBeingReceived } from "./pendingChecks.js";
 
 export interface BillingCycle {
@@ -1171,7 +1171,9 @@ export function sourceTxsForOpenCycle(
 ): Transaction[] {
   const spill = spilloverIntoOpenCycle(previousPartialTxs, cycleStart);
   if (!spill.length) return ownPartialTxs;
-  return dedupeTransactionSnapshots([...spill, ...ownPartialTxs]);
+  // Across snapshots: keep real twins inside one statement (two EV Edge ₪175 pending).
+  if (!ownPartialTxs.length) return spill;
+  return dedupeAcrossSnapshots([spill, ownPartialTxs]);
 }
 
 /** Skip synthetic cycle tabs when a partial statement already covers that cycle. */
@@ -1389,11 +1391,12 @@ export function buildCycleReport(
   const { end: cycleEndIso } = getCycleRangeForStart(cycleStart, 10);
   const cycleEnded = todayNorm > parseIsoDate(cycleEndIso);
   const label = openCycleTabLabel(cycleStart);
-  let txs = dedupeTransactionSnapshots(
+  // One input group: keep real twins (two EV Edge ₪175 pending) from a single statement.
+  let txs = dedupeAcrossSnapshots([
     filterSpendTransactions(
       transactionsInCycle(allTransactions, cycleStart, cycleEnd, todayNorm, includeFixed),
     ),
-  );
+  ]);
   txs = mergeConfiguredChargeTransactions(
     txs,
     cycleStart,
