@@ -1152,15 +1152,45 @@ export function previousCycleStart(cycleStart: string, cycleDay = 10): string {
  * lists charges "being received". Those — and any row already dated in the new cycle —
  * belong on the new open cycle, not the closed one.
  */
+export function belongsInNextOpenCycle(tx: Transaction, cycleStart: string): boolean {
+  const day = tx.date.slice(0, 10);
+  if (day >= cycleStart) return true;
+  return isBeingReceived(tx);
+}
+
 export function spilloverIntoOpenCycle(
   previousPartialTxs: Transaction[],
   cycleStart: string,
 ): Transaction[] {
-  return previousPartialTxs.filter((tx) => {
-    const day = tx.date.slice(0, 10);
-    if (day >= cycleStart) return true;
-    return isBeingReceived(tx);
-  });
+  return previousPartialTxs.filter((tx) => belongsInNextOpenCycle(tx, cycleStart));
+}
+
+/** Split a provisional statement once its billing day has arrived (upload / finalize). */
+export function partitionSpilloverToNextCycle(
+  transactions: Transaction[],
+  nextCycleStart: string,
+): { kept: Transaction[]; spill: Transaction[] } {
+  const spill = spilloverIntoOpenCycle(transactions, nextCycleStart);
+  if (!spill.length) return { kept: transactions, spill: [] };
+  const spillSet = new Set(spill);
+  return {
+    kept: transactions.filter((tx) => !spillSet.has(tx)),
+    spill,
+  };
+}
+
+/**
+ * After upload, spilled rows live on `metadata.next_cycle_transactions`.
+ * Older statements still keep them in `transactions` — fall back to filtering those.
+ */
+export function nextCycleTxsFromPreviousReport(
+  previousPartialReport: SpendingReport | null | undefined,
+  cycleStart: string,
+): Transaction[] {
+  if (!previousPartialReport) return [];
+  const stored = previousPartialReport.metadata?.next_cycle_transactions;
+  if (Array.isArray(stored)) return stored as Transaction[];
+  return spilloverIntoOpenCycle(previousPartialReport.transactions, cycleStart);
 }
 
 /** Merge this cycle's partial (if any) with spillover from the previous partial. */
