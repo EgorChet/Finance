@@ -14,6 +14,7 @@ import {
 import { billingCycleLabel, openCycleTabLabel, roundMoney } from "../utils/format.js";
 import { dateLocaleTag } from "../utils/displayLocale.js";
 import { dedupeTransactionSnapshots, effectiveSpend, filterSpendTransactions } from "../utils/transaction.js";
+import { isBeingReceived } from "./pendingChecks.js";
 
 export interface BillingCycle {
   start: Date;
@@ -1140,6 +1141,39 @@ export function findPartialMonth(
   return months.find((m) => !isCycleMonthKey(m.key) && m.billing_date === billing && m.partial);
 }
 
+/** Cycle that ended just before `cycleStart` (e.g. 10 Dec → 10 Nov). */
+export function previousCycleStart(cycleStart: string, cycleDay = 10): string {
+  const d = parseIsoDate(cycleStart);
+  return isoDate(new Date(d.getFullYear(), d.getMonth() - 1, cycleDay));
+}
+
+/**
+ * On the 10th the open cycle has no statement yet, but the previous cycle's partial still
+ * lists charges "being received". Those — and any row already dated in the new cycle —
+ * belong on the new open cycle, not the closed one.
+ */
+export function spilloverIntoOpenCycle(
+  previousPartialTxs: Transaction[],
+  cycleStart: string,
+): Transaction[] {
+  return previousPartialTxs.filter((tx) => {
+    const day = tx.date.slice(0, 10);
+    if (day >= cycleStart) return true;
+    return isBeingReceived(tx);
+  });
+}
+
+/** Merge this cycle's partial (if any) with spillover from the previous partial. */
+export function sourceTxsForOpenCycle(
+  cycleStart: string,
+  ownPartialTxs: Transaction[],
+  previousPartialTxs: Transaction[],
+): Transaction[] {
+  const spill = spilloverIntoOpenCycle(previousPartialTxs, cycleStart);
+  if (!spill.length) return ownPartialTxs;
+  return dedupeTransactionSnapshots([...spill, ...ownPartialTxs]);
+}
+
 /** Skip synthetic cycle tabs when a partial statement already covers that cycle. */
 export function openCycleTabRedundant(
   openCycle: MonthItem,
@@ -1323,7 +1357,9 @@ function transactionsInCycle(
   return transactions.filter((tx) => {
     if (!includeTransaction(tx, includeFixed)) return false;
     const d = parseIsoDate(tx.date);
-    return d >= start && d <= cap;
+    if (d >= start && d <= cap) return true;
+    // Pending spillover from the previous statement (dated before this cycle started).
+    return isBeingReceived(tx) && d < start;
   });
 }
 

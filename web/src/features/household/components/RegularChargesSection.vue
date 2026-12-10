@@ -135,6 +135,8 @@ import {
   findPartialMonth,
   getCycleRangeForStart,
   loadCycleDay,
+  previousCycleStart,
+  sourceTxsForOpenCycle,
 } from "@/features/spending/utils/pace";
 
 const props = defineProps<{ readonly: boolean }>();
@@ -442,12 +444,15 @@ onMounted(async () => {
       configured.value,
     );
     const partial = findPartialMonth(bundle.months, start, cycleDay);
-    if (partial) {
-      const r = await fetchReport(auth.isDemo, partial.key, auth.token || undefined);
-      cycleTxs.value = r.transactions;
-    } else {
-      cycleTxs.value = history.value.filter((t) => t.date.slice(0, 10) >= start && t.date.slice(0, 10) <= end);
-    }
+    const prevPartial = findPartialMonth(bundle.months, previousCycleStart(start, cycleDay), cycleDay);
+    const ownTxs = partial
+      ? (await fetchReport(auth.isDemo, partial.key, auth.token || undefined)).transactions
+      : history.value.filter((t) => t.date.slice(0, 10) >= start && t.date.slice(0, 10) <= end);
+    const prevTxs =
+      prevPartial && prevPartial.key !== partial?.key
+        ? (await fetchReport(auth.isDemo, prevPartial.key, auth.token || undefined)).transactions
+        : [];
+    cycleTxs.value = sourceTxsForOpenCycle(start, ownTxs, prevTxs);
   } catch (e) {
     // The list still shows with the usual amounts.
     console.warn("Bills on your card: could not load history", e);
