@@ -501,7 +501,11 @@ export function computeBudgetPlan(
     : evenCurve();
   const planShareAt = (day: number) => curveAt(curve, day / cycleLength);
 
-  const plannedSoFar = roundMoney(flexBudget * planShareAt(dayIndex - 1));
+  // "Usually spent by now" is through the end of today — the same moment as `flexSpent` (which
+  // includes today's charges) and as the chart's plan line. The pace maths below (what is still
+  // expected ahead, today's allowance) keeps counting from the start of today.
+  const plannedSoFar = roundMoney(flexBudget * planShareAt(dayIndex));
+  const plannedBeforeToday = roundMoney(flexBudget * planShareAt(dayIndex - 1));
   const tight = cycle.history?.length
     ? tightCycleAdvice(cycle.history, {
         cycleStart: start,
@@ -514,7 +518,7 @@ export function computeBudgetPlan(
         maxCycles: CURVE_CYCLES,
       })
     : null;
-  const expectedAhead = roundMoney(flexBudget - plannedSoFar);
+  const expectedAhead = roundMoney(flexBudget - plannedBeforeToday);
   const buffer = roundMoney(plannedSoFar - flexSpent);
   const planPerDay = cycleLength > 0 ? roundMoney(flexBudget / cycleLength) : 0;
   const planPerDayAhead = daysLeft > 0 ? roundMoney(expectedAhead / daysLeft) : 0;

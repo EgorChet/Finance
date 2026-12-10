@@ -46,9 +46,9 @@ test("everyday money = budget − bills; per day = what's left ÷ days left incl
   assert.equal(plan.flexSpent, 400);
   assert.equal(plan.flexLeft, 1700);
   assert.equal(plan.perDayLeft, 70.83);
-  // No history → even split: through yesterday (day 6 of 30) the plan is 2100 × 6/30.
-  assert.equal(plan.plannedSoFar, 420);
-  assert.equal(plan.buffer, 20);
+  // No history → even split: through today (day 7 of 30) the plan is 2100 × 7/30, like the chart.
+  assert.equal(plan.plannedSoFar, 490);
+  assert.equal(plan.buffer, 90);
   assert.deepEqual(plan.actualByDay, [300, 300, 400, 400, 400, 400, 400]);
 });
 
@@ -132,4 +132,16 @@ test("a split charge counts only your share: the graph, the usual-pace curve and
   assert.deepEqual(a.curve.points, b.curve.points);
   assert.deepEqual(a.byThisDay?.past.map((p) => p.everyday), b.byThisDay?.past.map((p) => p.everyday));
   assert.equal(a.byThisDay?.everyday, 300);
+});
+
+test("on day 1 'usually spent by now' is the plan through today, not 0", () => {
+  const plan = computeBudgetPlan([tx("2026-11-10", "Supermarket", 350)], 10000, {
+    cycleStart: "2026-11-10",
+    cycleDay: 10,
+    referenceDate: new Date(2026, 10, 10),
+  });
+  assert.ok(plan);
+  assert.equal(plan.dayIndex, 1);
+  assert.ok(plan.plannedSoFar > 0);
+  assert.equal(plan.buffer, Math.round((plan.plannedSoFar - plan.flexSpent) * 100) / 100);
 });
