@@ -40,6 +40,7 @@ import {
   previousCycleStart,
   nextCycleTxsFromPreviousReport,
   sourceTxsForOpenCycle,
+  withoutSpilloverForClosedStatement,
 } from "./spending/pace.js";
 import {
   effectiveManualCycleSpend,
@@ -166,6 +167,9 @@ export function computeSpendingSummary(input: SummaryInputs): SpendingSummary {
     if (month?.partial) {
       cycleStart = cycleStartForStatementBilling(month.billing_date, cycleDay);
       partialSnapshot = cycleNeedsOpenTab(cycleStart, cycleDay, months);
+      // Closed partial after billing day: pending belongs on the open cycle tab.
+      const todayIso = `${refDate.getFullYear()}-${String(refDate.getMonth() + 1).padStart(2, "0")}-${String(refDate.getDate()).padStart(2, "0")}`;
+      report = withoutSpilloverForClosedStatement(report, todayIso);
     }
   }
 

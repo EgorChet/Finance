@@ -140,6 +140,7 @@ import {
   previousCycleStart,
   pruneStaleManualCycleSpend,
   sourceTxsForOpenCycle,
+  withoutSpilloverForClosedStatement,
 } from "@/features/spending/utils/pace";
 import { referenceDate } from "@/shared/utils/appDate";
 import { billingCycleLabel, formatIls, openCycleTabLabel } from "@/shared/utils/format";
@@ -596,6 +597,14 @@ async function loadPartialReport(key: string): Promise<SpendingReport | null> {
   }
 }
 
+function todayIso(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function closedStatementReport(report: SpendingReport): SpendingReport {
+  return withoutSpilloverForClosedStatement(report, todayIso(refDate.value));
+}
+
 async function buildLocalCycleReport(monthKey: string): Promise<SpendingReport> {
   const start = cycleStartFromMonthKey(monthKey);
   const { end } = getCycleRangeForStart(start, cycleDay.value);
@@ -651,15 +660,16 @@ async function refreshReport(
       const cached = cachedMonthReport(month);
       if (cached) {
         if (reqId !== reportRequestId) return;
-        report.value = cached;
+        // Cache stays full so open-cycle spill can read it; UI hides spill on closed tabs.
+        report.value = closedStatementReport(cached);
         error.value = "";
         return;
       }
     }
     const r = await fetchReport(demo, month, token);
     if (reqId !== reportRequestId) return;
-    report.value = r;
     if (month) monthReportCache.value.set(month, r);
+    report.value = month ? closedStatementReport(r) : r;
     if (month === null) {
       paceReport.value = r;
       paceReportIsFull.value = true;

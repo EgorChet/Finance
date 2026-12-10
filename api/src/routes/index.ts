@@ -12,7 +12,7 @@ import {
   isCachedFile,
   monthCatalog,
   rememberReport,
-  ensureProvisionalSpillDetached,
+  ensureProvisionalSpillRestored,
   repairMiskeyedStatements,
   isSafeStatementKey,
   applyMerchantRules,
@@ -266,8 +266,8 @@ async function loadStatementsRepaired(): Promise<Awaited<ReturnType<typeof readS
   const data = await readStatements();
   const repaired = repairMiskeyedStatements(data);
   const version = await getFinalizeVersion();
-  const spilled = ensureProvisionalSpillDetached(data, version, householdNow());
-  if (repaired > 0 || spilled) {
+  const restored = ensureProvisionalSpillRestored(data, version, householdNow());
+  if (repaired > 0 || restored) {
     await writeStatements(data);
   }
   return data;
