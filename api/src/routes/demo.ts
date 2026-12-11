@@ -12,6 +12,7 @@ import {
   getDemoReport,
 } from "../data/demoData.js";
 import { combineReports } from "../services/reportService.js";
+import { getKaspaHistory } from "../services/kaspaPrice.js";
 import { getDemoFxcnQuote, getDemoKaspaQuote } from "../services/demoPortfolio.js";
 import { getMarketSnapshot } from "../services/marketSnapshot.js";
 import { defaultPaceSettings, withPaceSettings } from "../../../core/spending/paceSettings.js";
@@ -118,6 +119,16 @@ router.get("/summary", (req, res) => {
 router.get("/report", (req, res) => {
   const month = req.query.month as string | undefined;
   res.json(getDemoReport(month));
+});
+
+router.get("/kaspa/history", async (req, res) => {
+  const r = req.query.range;
+  const range = r === "month" || r === "all" ? r : "year";
+  try {
+    res.json(await getKaspaHistory(range));
+  } catch (e) {
+    res.status(502).json({ error: e instanceof Error ? e.message : "Kaspa history unavailable" });
+  }
 });
 
 router.get("/kaspa", async (req, res) => {

@@ -298,6 +298,12 @@ export async function fetchKaspaQuote(demo: boolean, token?: string, force = fal
   return get<KaspaQuote>(`${prefix(demo)}/kaspa${q}`, token);
 }
 
+export type KaspaHistory = { range: "month" | "year" | "all"; points: [number, number][]; source: string };
+
+export async function fetchKaspaHistory(demo: boolean, range: KaspaHistory["range"], token?: string) {
+  return get<KaspaHistory>(`${prefix(demo)}/kaspa/history?range=${range}`, token);
+}
+
 export type FxcnQuote = {
   enabled: true;
   nav_usd: number;

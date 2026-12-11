@@ -338,3 +338,36 @@ export function savingsFromPayslips(payslips: Payslip[]): SavingsTotals {
   t.total = r2(t.pensionEmployee + t.pensionEmployer + t.severance + t.studyFundEmployee + t.studyFundEmployer);
   return t;
 }
+
+export interface SavingsMonth {
+  id: string;
+  year: number;
+  month: number;
+  pensionEmployee: number;
+  pensionEmployer: number;
+  severance: number;
+  studyFundEmployee: number;
+  studyFundEmployer: number;
+  /** Everything put aside that month (same sum as `savingsFromPayslips`). */
+  total: number;
+}
+
+/** What went into the funds each month, oldest first — one row per payslip, same counting as `savingsFromPayslips`. */
+export function savingsByMonth(payslips: Payslip[]): SavingsMonth[] {
+  return [...payslips]
+    .sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month))
+    .map((p) => {
+      const s = savingsFromPayslips([p]);
+      return {
+        id: p.id,
+        year: p.year,
+        month: p.month,
+        pensionEmployee: s.pensionEmployee,
+        pensionEmployer: s.pensionEmployer,
+        severance: s.severance,
+        studyFundEmployee: s.studyFundEmployee,
+        studyFundEmployer: s.studyFundEmployer,
+        total: s.total,
+      };
+    });
+}

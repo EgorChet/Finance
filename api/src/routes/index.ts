@@ -66,7 +66,7 @@ import {
 } from "../services/fixedCharges.js";
 import { loadLivingBudgetData, loadLivingBudgetSegments, saveLivingBudget, validateLivingBudget, effectiveLivingBudget, setMonthEstimate, normalizeEstimates } from "../services/livingBudget.js";
 import { ensureAuxCachesFresh } from "../middleware/auxCache.js";
-import { getKaspaQuote } from "../services/kaspaPrice.js";
+import { getKaspaHistory, getKaspaQuote } from "../services/kaspaPrice.js";
 import { mergeInvestments, withAllTime } from "../services/investment.js";
 import { ownerOnly } from "./payslips.js";
 import { getFxcnQuote } from "../services/fxcnQuote.js";
@@ -130,6 +130,16 @@ router.put("/investments", ownerOnly, async (req, res) => {
   res.json({ kaspa_usd: next.kaspa_usd ?? null, fxcn_usd: next.fxcn_usd ?? null });
 });
 
+
+router.get("/kaspa/history", async (req, res) => {
+  const r = req.query.range;
+  const range = r === "month" || r === "all" ? r : "year";
+  try {
+    res.json(await getKaspaHistory(range));
+  } catch (e) {
+    res.status(502).json({ error: e instanceof Error ? e.message : "Kaspa history unavailable" });
+  }
+});
 
 router.get("/kaspa", async (req, res) => {
   try {

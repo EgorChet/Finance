@@ -215,3 +215,37 @@ export async function getKaspaQuote(options?: { force?: boolean }): Promise<Kasp
   }
   return quote;
 }
+
+export type KaspaHistoryRange = "month" | "year" | "all";
+export type KaspaHistory = { range: KaspaHistoryRange; points: [number, number][]; source: string };
+
+/** MEXC klines → [time ms, close] pairs, oldest first; broken rows are dropped. */
+export function parseKlines(rows: unknown): [number, number][] {
+  if (!Array.isArray(rows)) return [];
+  const out: [number, number][] = [];
+  for (const row of rows) {
+    if (!Array.isArray(row)) continue;
+    const time = Number(row[0]);
+    const close = Number(row[4]);
+    if (Number.isFinite(time) && Number.isFinite(close) && close > 0) out.push([time, close]);
+  }
+  return out.sort((a, b) => a[0] - b[0]);
+}
+
+const historyCache = new Map<KaspaHistoryRange, { at: number; value: KaspaHistory }>();
+
+/** Daily closes for a month or a year; weekly closes for the whole time (MEXC returns the latest 1000 candles). */
+export async function getKaspaHistory(range: KaspaHistoryRange, now = Date.now()): Promise<KaspaHistory> {
+  const hit = historyCache.get(range);
+  if (hit && now - hit.at < CACHE_MS) return hit.value;
+  const interval = range === "all" ? "1w" : "1d";
+  const limit = range === "month" ? 31 : range === "year" ? 366 : 1000;
+  const url = `${MEXC_KLINES}?symbol=${encodeURIComponent(mexcSymbol())}&interval=${interval}&limit=${limit}`;
+  const res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
+  if (!res.ok) throw new Error(`Kaspa history unavailable (${res.status})`);
+  const points = parseKlines(await res.json());
+  if (points.length < 2) throw new Error("Kaspa history is empty");
+  const value: KaspaHistory = { range, points, source: "MEXC" };
+  historyCache.set(range, { at: now, value });
+  return value;
+}
