@@ -7,6 +7,7 @@ const MEXC_KLINES = "https://api.mexc.com/api/v3/klines";
 const DAY_MS = 86_400_000;
 const YEAR_OPEN_RETRY_MS = 3_600_000;
 const COINPAPRIKA_URL = "https://api.coinpaprika.com/v1/tickers/kas-kaspa";
+const COINGECKO_CHART = "https://api.coingecko.com/api/v3/coins/kaspa/market_chart";
 const CACHE_MS = 600_000;
 const DEFAULT_BALANCE = 347_078.071;
 const DEFAULT_MEXC_SYMBOL = "KASUSDT";
@@ -234,18 +235,60 @@ export function parseKlines(rows: unknown): [number, number][] {
 
 const historyCache = new Map<KaspaHistoryRange, { at: number; value: KaspaHistory }>();
 
-/** Daily closes for a month or a year; weekly closes for the whole time (MEXC returns the latest 1000 candles). */
-export async function getKaspaHistory(range: KaspaHistoryRange, now = Date.now()): Promise<KaspaHistory> {
-  const hit = historyCache.get(range);
-  if (hit && now - hit.at < CACHE_MS) return hit.value;
-  const interval = range === "all" ? "1w" : "1d";
+/** CoinGecko market_chart → one [time ms, price] per UTC day (the day's last point), oldest first. */
+export function parseCoingeckoChart(body: unknown): [number, number][] {
+  const prices = (body as { prices?: unknown } | null)?.prices;
+  if (!Array.isArray(prices)) return [];
+  const byDay = new Map<number, [number, number]>();
+  for (const row of prices) {
+    if (!Array.isArray(row)) continue;
+    const time = Number(row[0]);
+    const price = Number(row[1]);
+    if (!Number.isFinite(time) || !Number.isFinite(price) || price <= 0) continue;
+    const day = Math.floor(time / DAY_MS);
+    const cur = byDay.get(day);
+    if (!cur || time >= cur[0]) byDay.set(day, [time, price]);
+  }
+  return [...byDay.values()].sort((a, b) => a[0] - b[0]);
+}
+
+async function mexcHistory(range: KaspaHistoryRange): Promise<[number, number][]> {
+  // MEXC spells the weekly interval with a capital W; "1w" is refused with 400.
+  const interval = range === "all" ? "1W" : "1d";
   const limit = range === "month" ? 31 : range === "year" ? 366 : 1000;
   const url = `${MEXC_KLINES}?symbol=${encodeURIComponent(mexcSymbol())}&interval=${interval}&limit=${limit}`;
   const res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
-  if (!res.ok) throw new Error(`Kaspa history unavailable (${res.status})`);
-  const points = parseKlines(await res.json());
-  if (points.length < 2) throw new Error("Kaspa history is empty");
-  const value: KaspaHistory = { range, points, source: "MEXC" };
-  historyCache.set(range, { at: now, value });
-  return value;
+  if (!res.ok) throw new Error(`MEXC ${res.status}`);
+  return parseKlines(await res.json());
+}
+
+/** The free CoinGecko API serves at most the last 365 days, so "all" falls back to a year. */
+async function coingeckoHistory(range: KaspaHistoryRange): Promise<[number, number][]> {
+  const days = range === "month" ? 31 : 365;
+  const res = await fetch(`${COINGECKO_CHART}?vs_currency=usd&days=${days}`, { headers: { "User-Agent": USER_AGENT } });
+  if (!res.ok) throw new Error(`CoinGecko ${res.status}`);
+  return parseCoingeckoChart(await res.json());
+}
+
+/** Daily closes for a month or a year, weekly for the whole time: MEXC first, CoinGecko if MEXC fails. */
+export async function getKaspaHistory(range: KaspaHistoryRange, now = Date.now()): Promise<KaspaHistory> {
+  const hit = historyCache.get(range);
+  if (hit && now - hit.at < CACHE_MS) return hit.value;
+  const errors: string[] = [];
+  for (const [source, load] of [
+    ["MEXC", mexcHistory],
+    ["CoinGecko", coingeckoHistory],
+  ] as const) {
+    try {
+      const points = await load(range);
+      if (points.length < 2) throw new Error(`${source}: empty`);
+      const value: KaspaHistory = { range, points, source };
+      historyCache.set(range, { at: now, value });
+      return value;
+    } catch (e) {
+      errors.push(e instanceof Error ? e.message : String(e));
+    }
+  }
+  if (hit) return hit.value;
+  throw new Error(`Kaspa history unavailable (${errors.join("; ")})`);
 }

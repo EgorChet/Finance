@@ -1228,7 +1228,7 @@ export function nextCycleTxsFromPreviousReport(
  * Put detached spill rows back onto `transactions` so open-cycle reads and
  * re-uploads never lose them. Display for the closed cycle filters them out.
  */
-export function restoreDetachedSpill(report: SpendingReport): SpendingReport {
+export function restoreDetachedSpill<R extends SpendingReport>(report: R): R {
   const stored = report.metadata?.next_cycle_transactions;
   if (!Array.isArray(stored)) return report;
   const { next_cycle_transactions: _drop, ...rest } = report.metadata;
@@ -1236,14 +1236,15 @@ export function restoreDetachedSpill(report: SpendingReport): SpendingReport {
     return { ...report, metadata: rest };
   }
   const merged = dedupeAcrossSnapshots([report.transactions, stored as Transaction[]]);
-  return rebuildTxSummaries({ ...report, metadata: rest }, merged);
+  // The summaries are rebuilt in place of the old ones; every other field of the caller's report is kept.
+  return rebuildTxSummaries({ ...report, metadata: rest }, merged) as R;
 }
 
 /** Closed provisional after billing day: hide rows that now belong on the open cycle. */
-export function withoutSpilloverForClosedStatement(
-  report: SpendingReport,
+export function withoutSpilloverForClosedStatement<R extends SpendingReport>(
+  report: R,
   todayIso: string,
-): SpendingReport {
+): R {
   if (report.metadata?.provisional !== true) return report;
   const billing =
     typeof report.metadata.billing_date === "string"
@@ -1252,7 +1253,7 @@ export function withoutSpilloverForClosedStatement(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(billing) || todayIso < billing) return report;
   const { kept, spill } = partitionSpilloverToNextCycle(report.transactions, billing);
   if (!spill.length) return report;
-  return rebuildTxSummaries(report, kept);
+  return rebuildTxSummaries(report, kept) as R;
 }
 
 /** Merge this cycle's partial (if any) with spillover from the previous partial. */
