@@ -4,7 +4,7 @@
     <AppLoader v-if="!settled" variant="card" title="Counting your savings" />
 
     <template v-else-if="card">
-      <article class="sv-hero">
+      <article class="sv-hero sv-hero--tap" role="button" tabindex="0" @click="openDetail('all')" @keydown.enter="openDetail('all')">
         <p class="sv-label">{{ t("Savings in total") }}</p>
         <p class="sv-big">{{ formatIlsWhole(card.totalIls) }}</p>
         <div v-if="card.yearTotal > 0 || card.marketIls != null" class="sv-chips">
@@ -26,7 +26,8 @@
       </div>
 
       <ul class="sv-rows">
-        <li v-for="r in card.rows" :key="r.key" class="sv-row">
+        <li v-for="r in card.rows" :key="r.key">
+         <component :is="r.detail ? 'button' : 'div'" :type="r.detail ? 'button' : undefined" class="sv-row" :class="{ 'sv-row--tap': r.detail }" @click="r.detail && openDetail(r.detail)">
           <span class="sv-icon" :style="{ '--c': r.color }">
             <img v-if="r.logo" :src="r.logo" alt="" width="26" height="26" />
             <MoneyIcon v-else :name="r.icon!" />
@@ -45,6 +46,8 @@
             </span>
             <span v-if="r.note" class="sv-note">{{ r.note }}</span>
           </span>
+          <span v-if="r.detail" class="sv-chev" aria-hidden="true">›</span>
+         </component>
         </li>
       </ul>
 
@@ -58,6 +61,9 @@
 
       <InfoTip label="What this is" :text="t('Funds are the sum of contributions from the payslips on file, not the account balance: returns, fees and money saved before the first payslip are not included. Crypto and stocks are valued at today\'s price and dollar rate. The change since 1 January is the price change, not your own return; the all-time change compares the value with the amount put in. The price change in shekels assumes the same amount of crypto and FXCN since 1 January and uses the dollar rate of that day.')" />
     </template>
+
+    <FundSheet v-if="fundOpen" :open="fundOpen" :fund="fundKey" :title="fundTitle" :color="fundColor" :months="monthsList" @close="fundOpen = false" />
+    <KaspaSheet :open="kaspaOpen" :holding-usd="kaspaQuote?.portfolio_usdt ?? null" @close="kaspaOpen = false" />
 
     <BottomSheet :open="investedOpen" :title="t('Put in')" @close="investedOpen = false">
       <p class="sv-invested__note">{{ t("What you put into crypto and stocks, in dollars. It sets the all-time change. Change it when you add money.") }}</p>
@@ -87,7 +93,9 @@ import MoneyIcon from "@/features/money/MoneyIcon.vue";
 import kaspaLogo from "@/assets/kaspa.png";
 import { usePortfolioStore } from "@/shared/stores/portfolio";
 import { formatIlsWhole, formatUsd } from "@/shared/utils/format";
-import { savingsFromPayslips, type Payslip } from "@core/salary/payslip";
+import { savingsByMonth, savingsFromPayslips, type Payslip } from "@core/salary/payslip";
+import FundSheet, { type FundKey } from "@/features/money/FundSheet.vue";
+import KaspaSheet from "@/features/money/KaspaSheet.vue";
 
 const props = defineProps<{ payslips: Payslip[]; payslipsReady: boolean }>();
 /** Which change the crypto and stock rows show: since 1 January, or since the money went in. */
@@ -196,6 +204,22 @@ const settled = computed(
   () => props.payslipsReady && quotesReady.value && rateChecked.value && startRateChecked.value && !retrying.value,
 );
 
+// ── Details: tap a row (or the total) to see how it grew, month by month, or the price chart ──
+const fundOpen = ref(false);
+const kaspaOpen = ref(false);
+const fundKey = ref<FundKey>("pension");
+const monthsList = computed(() => savingsByMonth(props.payslips));
+const FUND_COLORS: Record<FundKey, string> = { all: "#ffcf3f", pension: "#8b7cff", pitzuim: "#2dd4bf", study: "#fbbf24" };
+const fundColor = computed(() => FUND_COLORS[fundKey.value]);
+const fundTitle = computed(() => ({ all: t("Savings in total"), pension: t("Pension"), pitzuim: t("Pitzuim"), study: t("Study fund") })[fundKey.value]);
+function openDetail(d: FundKey | "kaspa") {
+  if (d === "kaspa") kaspaOpen.value = true;
+  else {
+    fundKey.value = d;
+    fundOpen.value = true;
+  }
+}
+
 const signedIls = (v: number) => `${v < 0 ? "−" : "+"}${formatIlsWhole(Math.abs(v))}`;
 
 /** "since" needs the genitive in Russian ("с января 2025"), so take the month from a full date and drop the day. */
@@ -214,6 +238,8 @@ interface Row {
   pct: number;
   color: string;
   icon?: "pension" | "pitzuim" | "study" | "stocks";
+  /** What a tap on the row opens. */
+  detail?: FundKey | "kaspa";
   logo?: string;
   /** Price change since 1 January, in percent. Only where the app knows the starting price. */
   change?: number;
@@ -249,20 +275,20 @@ const card = computed(() => {
   const rows: Omit<Row, "pct">[] = [];
   const pension = f.pensionEmployee + f.pensionEmployer;
   if (pension > 0) {
-    rows.push({ key: "pension", label: t("Pension"), ils: pension, color: "#8b7cff", icon: "pension",
+    rows.push({ key: "pension", label: t("Pension"), ils: pension, color: "#8b7cff", icon: "pension", detail: "pension",
       sub: `${t("You")} ${formatIlsWhole(f.pensionEmployee)} · ${t("Employer")} ${formatIlsWhole(f.pensionEmployer)}` });
   }
   if (f.severance > 0) {
-    rows.push({ key: "pitzuim", label: t("Pitzuim"), ils: f.severance, color: "#2dd4bf", icon: "pitzuim",
+    rows.push({ key: "pitzuim", label: t("Pitzuim"), ils: f.severance, color: "#2dd4bf", icon: "pitzuim", detail: "pitzuim",
       sub: t("Employer") });
   }
   const study = f.studyFundEmployee + f.studyFundEmployer;
   if (study > 0) {
-    rows.push({ key: "study", label: t("Study fund"), ils: study, color: "#fbbf24", icon: "study",
+    rows.push({ key: "study", label: t("Study fund"), ils: study, color: "#fbbf24", icon: "study", detail: "study",
       sub: `${t("You")} ${formatIlsWhole(f.studyFundEmployee)} · ${t("Employer")} ${formatIlsWhole(f.studyFundEmployer)}` });
   }
   if (kasUsd > 0 && rate > 0) {
-    rows.push({ key: "kaspa", label: t("Crypto (Kaspa)"), ils: kasUsd * rate, color: "#49eacb", logo: kaspaLogo, sub: formatUsd(kasUsd, 0),
+    rows.push({ key: "kaspa", label: t("Crypto (Kaspa)"), ils: kasUsd * rate, color: "#49eacb", logo: kaspaLogo, detail: "kaspa", sub: formatUsd(kasUsd, 0),
       change: period.value === "all" ? kaspaQuote.value?.all_time_pct : kaspaQuote.value?.year_change_pct });
   }
   if (fxcnUsd > 0 && rate > 0) {
@@ -370,13 +396,32 @@ const card = computed(() => {
   background: var(--surface);
 }
 .sv-row {
+  width: 100%;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   display: flex;
   align-items: center;
   gap: 0.8rem;
   padding: 0.8rem 0.1rem;
 }
-.sv-row + .sv-row {
+li + li > .sv-row {
   border-top: 1px solid var(--border);
+}
+.sv-row--tap,
+.sv-hero--tap {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.sv-row--tap:active {
+  opacity: 0.7;
+}
+.sv-chev {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 1.4rem;
 }
 .sv-icon {
   flex: none;

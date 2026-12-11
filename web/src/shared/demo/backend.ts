@@ -337,6 +337,21 @@ const GET: Record<string, Handler> = {
   "/rules": (s) => s.rules,
   "/settings": (s) => s.settings,
   "/config": () => ({ analyzer_wake_url: null, analyzer_wake_from_browser: false }),
+  // Sample price curve (not real quotes): a smooth wave that ends at the demo price.
+  "/kaspa/history": (_s, q) => {
+    const range = q.get("range") === "month" ? "month" : q.get("range") === "all" ? "all" : "year";
+    const n = range === "month" ? 31 : range === "year" ? 366 : 200;
+    const step = range === "all" ? 7 * 86_400_000 : 86_400_000;
+    const end = Date.now();
+    const start = range === "all" ? 0.034 : range === "year" ? 0.0722 : 0.0768;
+    const points = Array.from({ length: n }, (_, i) => {
+      const f = i / (n - 1);
+      const wave = Math.sin(f * 11) * 0.006 * (range === "month" ? 0.4 : 1);
+      return [end - (n - 1 - i) * step, Math.max(0.01, +(start + (0.0812 - start) * f + wave * (1 - f * 0.2)).toFixed(5))];
+    });
+    points[n - 1][1] = 0.0812;
+    return { range, points, source: "demo" };
+  },
   "/kaspa": () => ({ enabled: true, price_usdt: 0.0812, balance_kas: 12500, portfolio_usdt: 1015, updated_at: new Date().toISOString(), source: "demo", year_open_usdt: 0.0722, year_change_pct: 12.5, all_time_pct: 18.4 }),
   "/fxcn": () => ({ enabled: true, nav_usd: 1.0412, lots: 2400, portfolio_usd: 2498.88, updated_at: new Date().toISOString(), source: "demo", all_time_pct: 7.2, year_open_nav_usd: 1.0, year_change_pct: 4.1, nav_date: new Date(Date.now() - 86_400_000 * 85).toISOString().slice(0, 10) }),
   "/market-snapshot": () => ({ btc_usd: 98500, kas_usd: 0.0812, sp500: 6120, dog_usd: 21.45, change_pct: { btc: 1.8, kas: -0.9, sp500: 0.4, dog: -0.5 }, usd_ils: 3.68, usd_rub: 92.4, updated_at: new Date().toISOString() }),
