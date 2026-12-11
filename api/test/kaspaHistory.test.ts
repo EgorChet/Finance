@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseKlines } from "../src/services/kaspaPrice.js";
+import { parseCoingeckoChart, parseKlines } from "../src/services/kaspaPrice.js";
 import { savingsByMonth, savingsFromPayslips, type Payslip } from "../../core/salary/payslip.js";
 
 test("klines → [time, close], oldest first, broken rows dropped", () => {
@@ -30,4 +30,11 @@ test("savings by month: oldest first and adds up to the overall totals", () => {
   assert.deepEqual(months.map((m) => m.id), ["2026-01", "2026-02"]);
   assert.equal(months[0].total, 560);
   assert.equal(months.reduce((s, m) => s + m.total, 0), savingsFromPayslips(list).total);
+});
+
+test("CoinGecko chart keeps the last price of each day, oldest first", () => {
+  const day = 86_400_000;
+  const body = { prices: [[day * 2 + 10, 0.2], [day + 5, 0.1], [day + 500, 0.11], [day * 2 + 900, 0.21], ["x", 1], [day * 3, -1]] };
+  assert.deepEqual(parseCoingeckoChart(body), [[day + 500, 0.11], [day * 2 + 900, 0.21]]);
+  assert.deepEqual(parseCoingeckoChart({}), []);
 });
