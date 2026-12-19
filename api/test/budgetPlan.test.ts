@@ -145,3 +145,17 @@ test("on day 1 'usually spent by now' is the plan through today, not 0", () => {
   assert.ok(plan.plannedSoFar > 0);
   assert.equal(plan.buffer, Math.round((plan.plannedSoFar - plan.flexSpent) * 100) / 100);
 });
+
+test("a bill expected on the cycle's last day is held in the next cycle (the bank bills the 9th with the next statement)", () => {
+  const rules = resolveRegularCharges().filter((r) => r.id === "electricity");
+  const history = [tx("2026-07-09", "חברת החשמל", 700), tx("2026-09-09", "חברת החשמל", 900), tx("2026-11-09", "חברת החשמל", 850)];
+  // Expected ≈ 9 Jan: the last day of the Dec 10 – Jan 9 cycle, but it is billed on the next statement.
+  const dec = regularChargesForCycle(rules, [], history, "2026-12-10", "2027-01-09", "2026-12-19")[0];
+  assert.deepEqual([dec.state, dec.date], ["later", "2027-01-09"]);
+  const jan = regularChargesForCycle(rules, [], history, "2027-01-10", "2027-02-09", "2027-01-10")[0];
+  assert.deepEqual([jan.state, jan.date], ["due", "2027-01-09"]);
+  // Once it's on the January statement it counts as charged there, not in December.
+  const charged = tx("2027-01-09", "חברת החשמל", 880);
+  assert.equal(regularChargesForCycle(rules, [charged], history, "2027-01-10", "2027-02-09", "2027-01-12")[0].state, "posted");
+  assert.equal(regularChargesForCycle(rules, [], [...history, charged], "2026-12-10", "2027-01-09", "2027-01-09")[0].state, "later");
+});
