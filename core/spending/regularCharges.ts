@@ -4,6 +4,10 @@
  *
  * - Next date = the month after the last posting (+1 or +2), on the day of the month it
  *   usually posts (median of recent postings). One that came early moves the next date with it.
+ * - A cycle's bills are the ones on its statement. The bank closes the statement before the
+ *   cycle day: a charge dated the day before (the 9th, cycle day 10) is billed with the NEXT
+ *   cycle (real statement: the 9 Oct charges were on the one billed 10 Nov). So a bill expected
+ *   on the cycle's last day belongs to the next cycle (electricity "≈ 9 Jan" was held a cycle early).
  * - Every bill is set aside only in the cycle its expected date falls in — never carried into
  *   the next cycle. If it did not post before the cycle ends, that period is closed; the new
  *   cycle only holds the next occurrence on the usual day. (Arnona used to be held a cycle
@@ -202,6 +206,9 @@ function addMonths(s: string, months: number): string {
 
 export const LATE_RELEASE_DAYS = 14;
 
+/** A charge dated this many days before the cycle day is billed on that cycle's statement. */
+export const STATEMENT_LAG_DAYS = 1;
+
 function addDays(s: string, days: number): string {
   const d = parse(s);
   d.setDate(d.getDate() + days);
@@ -280,14 +287,17 @@ export function regularChargesForCycle(
     all.push(tx);
   }
   const inCycle = new Set(cycleTransactions);
+  // Dates this cycle's statement covers: from the day before the cycle starts to the day before it ends.
+  const statementStart = addDays(cycleStart, -STATEMENT_LAG_DAYS);
+  const statementEnd = addDays(cycleEnd, -STATEMENT_LAG_DAYS);
 
   return rules.map((rule) => {
     // The first rule that fits owns the charge (Apple ₪39.9 stays with Apple even when another
     // Apple subscription was confirmed as its own bill) — same as the card counts it.
     const mine = all.filter((tx) => matchRegularCharge(tx, rules)?.id === rule.id);
-    const posted = mine.filter((tx) => inCycle.has(tx) || (tx.date.slice(0, 10) >= cycleStart && tx.date.slice(0, 10) <= cycleEnd));
+    const posted = mine.filter((tx) => inCycle.has(tx) || (tx.date.slice(0, 10) >= statementStart && tx.date.slice(0, 10) <= statementEnd));
     const base = { id: rule.id, name: rule.name, everyMonths: rule.everyMonths };
-    const past = postings(mine.filter((tx) => tx.date.slice(0, 10) < cycleStart));
+    const past = postings(mine.filter((tx) => tx.date.slice(0, 10) < statementStart));
     const dupThisCycle = rule.dupCycle === cycleStart;
     if (posted.length) {
       const charged = roundMoney(posted.reduce((s, tx) => s + effectiveSpend(tx), 0));
@@ -320,13 +330,13 @@ export function regularChargesForCycle(
     }
     let expected = nextDate(past, rule.everyMonths);
     // Not come for a whole extra period before this cycle → stopped (cancelled subscription).
-    if (expected < addMonths(cycleStart, -rule.everyMonths)) {
+    if (expected < addMonths(statementStart, -rule.everyMonths)) {
       const est = estimateAmount(rule, past, expected);
       return { ...base, state: "unknown" as const, amount: est.amount, date: expected, late: true, basis: est.basis };
     }
     // Previous cycle(s) closed without a charge: do not set aside the missed one(s) from this
-    // cycle's budget — roll the schedule forward to the first date on/after cycle start.
-    while (expected < cycleStart) {
+    // cycle's budget — roll the schedule forward to the first date on this cycle's statement.
+    while (expected < statementStart) {
       expected = addMonths(expected, rule.everyMonths);
     }
     const est = estimateAmount(rule, past, expected);
@@ -335,7 +345,7 @@ export function regularChargesForCycle(
     if (!dupThisCycle && today && expected < today && daysApart(expected, today) > LATE_RELEASE_DAYS) {
       return { ...base, state: "missed" as const, amount: est.amount, date: expected, late: true, basis: est.basis };
     }
-    const dueBy = rule.earlyWindowDays ? addDays(cycleEnd, rule.earlyWindowDays) : cycleEnd;
+    const dueBy = rule.earlyWindowDays ? addDays(statementEnd, rule.earlyWindowDays) : statementEnd;
     const state = expected <= dueBy || dupThisCycle ? "due" : "later";
     const amount = state === "due" && dupThisCycle ? roundMoney(est.amount * 2) : est.amount;
     return {
