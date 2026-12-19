@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import os
 import re
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 
 from maps import MapperStore, looks_hebrew, suggest_merchant_english
 from categorize import SUBSCRIPTIONS, normalize_subscription_vendor
@@ -13,13 +16,29 @@ def translate_merchant_hebrew(text: str) -> str:
     return _auto_translate(text)
 
 
+# deep-translator calls Google with no network timeout, so one slow answer could hold a
+# request (and the free Render instance) for minutes. Each call gets a deadline instead.
+TRANSLATE_TIMEOUT_S = float(os.environ.get("TRANSLATE_TIMEOUT_S", "6"))
+_translate_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="translate")
+
+
+def _google_translate(text: str) -> str:
+    from deep_translator import GoogleTranslator
+
+    return GoogleTranslator(source="iw", target="en").translate(text)
+
+
 def _auto_translate(text: str) -> str:
     try:
-        from deep_translator import GoogleTranslator
+        import deep_translator  # noqa: F401
     except ImportError:
         return text
+    future = _translate_pool.submit(_google_translate, text)
     try:
-        return GoogleTranslator(source="iw", target="en").translate(text)
+        return future.result(timeout=TRANSLATE_TIMEOUT_S) or text
+    except FutureTimeout:
+        print(f"translate timed out after {TRANSLATE_TIMEOUT_S:g}s", flush=True)
+        return text
     except Exception:
         return text
 

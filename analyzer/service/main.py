@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 # engine/ is the Python library (parser, maps, translator, …)
 _ENGINE = Path(__file__).resolve().parent.parent / "engine"
@@ -60,7 +61,11 @@ async def analyze_upload(
         tmp_path = Path(tmp.name)
     try:
         mapper = MapperStore()
-        report = analyze_file(tmp_path, auto_translate=auto_translate, mapper=mapper)
+        # Parsing and translating are blocking work. Run them in a worker thread so the
+        # event loop stays free and /health keeps answering (Render's check times out at 5 s).
+        report = await run_in_threadpool(
+            analyze_file, tmp_path, auto_translate=auto_translate, mapper=mapper
+        )
         report.metadata["source_file"] = file.filename or tmp_path.name
         return report_to_dict(report)
     except Exception as exc:
