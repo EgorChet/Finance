@@ -159,3 +159,21 @@ test("a bill expected on the cycle's last day is held in the next cycle (the ban
   assert.equal(regularChargesForCycle(rules, [charged], history, "2027-01-10", "2027-02-09", "2027-01-12")[0].state, "posted");
   assert.equal(regularChargesForCycle(rules, [], [...history, charged], "2026-12-10", "2027-01-09", "2027-01-09")[0].state, "later");
 });
+
+test("a subscription expects its latest charge; utilities keep their averages", () => {
+  const rules = resolveRegularCharges();
+  const history = [
+    tx("2026-09-19", "OPENAI *CHATGPT SUBSCR", 300),
+    tx("2026-10-19", "OPENAI *CHATGPT SUBSCR", 310),
+    tx("2026-11-19", "OPENAI *CHATGPT SUBSCR", 420),
+    tx("2026-08-11", "מי נתניה", 250),
+    tx("2026-10-11", "מי נתניה", 310),
+    tx("2026-12-11", "מי נתניה", 400),
+  ];
+  const st = regularChargesForCycle(rules, [], history, "2026-12-10", "2027-01-09", "2026-12-10");
+  const gpt = st.find((r) => r.id === "chatgpt")!;
+  assert.deepEqual([gpt.amount, gpt.basis], [420, "last charge"]);
+  const jan = regularChargesForCycle(rules, [], history, "2027-01-10", "2027-02-09", "2027-01-10");
+  // Water: still the average of the last 3 (250, 310, 400).
+  assert.equal(jan.find((r) => r.id === "water")!.amount, 320);
+});
