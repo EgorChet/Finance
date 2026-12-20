@@ -14,9 +14,10 @@
  *   early "in case it comes before the 10th"; on the real statements that was wrong 4 times
  *   out of 4 — ₪1,500 missing from everyday money for a whole cycle, and then the real charge
  *   landed in the next one anyway.)
- * - Amount = middle of the last 3 (monthly), last bill (arnona), average of the last 3
- *   (water, gas), or for electricity the average of the last bill and the same bill a year
- *   earlier (summer AC / winter heating), when the history reaches that far.
+ * - Amount = the last charge for subscriptions (ChatGPT, Grok, Bezeq, HOT, Claude, Apple, EV Edge:
+ *   a new price repeats), middle of the last 3 for vaad bayit and bills you confirmed, last bill
+ *   (arnona), average of the last 3 (water, gas), or for electricity the average of the last bill
+ *   and the same bill a year earlier (summer AC / winter heating), when the history reaches that far.
  * - Hairdresser and nails have no fixed rhythm: set aside every cycle until they come.
  * - Only charges seen on the card at least once are set aside (a new subscription starts
  *   being held after its first charge).
@@ -89,12 +90,12 @@ export interface RegularChargeSettings {
 
 export const DEFAULT_REGULAR_CHARGES: readonly RegularChargeRule[] = [
   { id: "vaad", name: "Vaad bayit", pattern: /ועד\s*ה?בית|vaad\s*(ha)?bayit/i, everyMonths: 1, defaultAmount: 454, estimate: "median" },
-  { id: "chatgpt", name: "ChatGPT", pattern: /openai|chatgpt/i, minAmount: 250, everyMonths: 1, defaultAmount: 370, estimate: "median" },
+  { id: "chatgpt", name: "ChatGPT", pattern: /openai|chatgpt/i, minAmount: 250, everyMonths: 1, defaultAmount: 370, estimate: "last" },
   // Was Cursor; the same slot is now Grok (xAI). Old Cursor charges still teach the rhythm; the amount follows the latest bill.
   { id: "cursor", name: "Grok (xAI)", pattern: /cursor|grok|\bx\.?ai\b/i, minAmount: 50, everyMonths: 1, defaultAmount: 185, estimate: "last" },
-  { id: "bezeq", name: "Bezeq", pattern: /בזק|bezeq/i, everyMonths: 1, defaultAmount: 160, estimate: "median" },
-  { id: "hot", name: "HOT mobile", pattern: /הוט\s*מובייל|hot\s*mobile/i, everyMonths: 1, defaultAmount: 120, estimate: "median" },
-  { id: "anthropic", name: "Claude (Anthropic)", pattern: /anthropic/i, everyMonths: 1, defaultAmount: 60, estimate: "median" },
+  { id: "bezeq", name: "Bezeq", pattern: /בזק|bezeq/i, everyMonths: 1, defaultAmount: 160, estimate: "last" },
+  { id: "hot", name: "HOT mobile", pattern: /הוט\s*מובייל|hot\s*mobile/i, everyMonths: 1, defaultAmount: 120, estimate: "last" },
+  { id: "anthropic", name: "Claude (Anthropic)", pattern: /anthropic/i, everyMonths: 1, defaultAmount: 60, estimate: "last" },
   { id: "apple", name: "Apple", pattern: /apple\.com/i, exactAmount: 39.9, everyMonths: 1, defaultAmount: 39.9, estimate: "last" },
   // The ₪50 monthly subscription only (around the 19th). The ₪175 top-ups of the charging balance and the
   // small charging sessions come and go as you like — they stay everyday spending.
