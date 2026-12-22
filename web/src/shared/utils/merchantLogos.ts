@@ -51,7 +51,7 @@ const BUNDLED_LOGOS = new Set([
   "iherb.com",
   "ing.com",
   "jems-beer-factory",
-  "jorno.co.il",
+  "jorno-bakery",
   "kassa.co.il",
   "kingkong.co.il",
   "ksp.co.il",
@@ -136,7 +136,8 @@ const BRANDS: [RegExp, Mark][] = [
   [/aroma|ארומה/i, { text: "a", bg: "#E31B23", domain: "aroma.co.il" }],
   [/קפה קפה|cafe cafe/i, { text: "CC", bg: "#5B3A29", domain: "cafecafe.co.il" }],
   [/roladin|רולדין/i, { text: "R", bg: "#1A1A1A", domain: "roladin.co.il" }],
-  [/jorno|ג'ורנו/i, { text: "J", bg: "#1A1A1A", domain: "jorno.co.il" }],
+  // Logo the owner sent: the icon taken from jorno.co.il was another brand's.
+  [/jorno|ג'ורנו/i, { text: "J", bg: "#1A1A1A", domain: "jorno-bakery" }],
   [/benedict|בנדיקט/i, { text: "B", bg: "#F2A900", fg: "#1A1A1A", domain: "benedict.co.il" }],
   [/landwer|לנדוור/i, { text: "L", bg: "#1F3A5F", domain: "landwer.co.il" }],
   [/biscotti|ביסקוטי/i, { text: "B", bg: "#8A5A44", domain: "biscotti.co.il" }],
