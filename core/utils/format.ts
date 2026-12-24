@@ -113,12 +113,15 @@ export function chargeAmountParts(tx: ChargeAmountInput): ChargeAmountParts {
     : hasReimbursement
       ? (tx.effective_amount ?? tx.charge_amount - tx.reimbursement!)
       : tx.charge_amount;
-  // Pending FX estimates are approximate — whole shekels (~₪1,065), not ~₪1,064.50.
   const estimated = !!tx.charge_estimated && !refund;
-  const ils = estimated ? formatIlsWhole(displayAmount) : formatIls(displayAmount);
-  const signedIls = refund ? `−${ils}` : ils;
   const currency = tx.original_currency;
-  if (!currency || currency === "ILS" || Math.abs(tx.amount - tx.charge_amount) < 0.02) {
+  const ilsOnly = !currency || currency === "ILS" || Math.abs(tx.amount - tx.charge_amount) < 0.02;
+  // Pending FX shekels are a rate estimate — whole shekels (~₪1,065), not ~₪1,064.50.
+  // A pending shekel charge is the bank's exact amount (₪69.90), so it keeps agorot
+  // like its refund does; "~" only marks that it has not posted yet.
+  const ils = estimated && !ilsOnly ? formatIlsWhole(displayAmount) : formatIls(displayAmount);
+  const signedIls = refund ? `−${ils}` : ils;
+  if (ilsOnly) {
     const primary = estimated ? `~${signedIls}` : signedIls;
     return { primary, text: primary };
   }
