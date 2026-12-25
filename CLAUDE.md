@@ -16,7 +16,7 @@ A personal finance app. Public repo: **never put personal figures, IDs, emails o
   classifier still blocks `gh pr merge` or the sync, the allow rules belong in the owner's untracked
   `.claude/settings.local.json` (the owner adds them; never edit permission settings yourself).
 - Commit messages and PR bodies end with the attribution lines the session asks for.
-- Checks: `cd api && npx tsx --test test/*.test.ts` (41 tests), `cd web && npx vue-tsc --noEmit && npx vite build`.
+- Checks: `cd api && npx tsx --test test/*.test.ts && npx tsc --noEmit -p .`, `cd web && npx vue-tsc --noEmit && npx vite build`.
 - Deploy: web on GitHub Pages (builds from `main`), API on Render (see `docs/DEPLOY.md`). The Telegram bot "Totoshka" is in `docs/TOTOSHKA.md`.
 
 ## Layout

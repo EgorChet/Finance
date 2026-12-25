@@ -403,6 +403,11 @@ const explanation = computed(() => {
   if (p.moneyLeft < 0) return t("You've spent {amount} more than this cycle's budget.", { amount: whole(-p.moneyLeft) });
   if (p.daysLeft === 0) return t("The cycle is over with {amount} left.", { amount: whole(p.moneyLeft) });
   if (p.tone === "good") {
+    // Green only because today's money is already spent: "spend as usual" would promise more than there is.
+    if (p.flexLeft < 1) return t("Everyday money is spent exactly on plan: nothing is left until the cycle ends.");
+    if (p.perDayLeft < p.planPerDayAhead) {
+      return t("You're on plan, but there is no spare: {left} is left until the cycle ends.", { left: whole(p.flexLeft) });
+    }
     return t("Keep spending like you usually do. You have {have} a day; you usually need {need}.", { have: whole(p.perDayLeft), need: whole(p.planPerDayAhead) });
   }
   return t("To finish within budget, keep to {have} a day — you usually spend {need}.", { have: whole(p.perDayLeft), need: whole(p.planPerDayAhead) });

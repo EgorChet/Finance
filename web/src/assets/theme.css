@@ -3463,6 +3463,17 @@ button.bx-row {
   cursor: pointer;
 }
 
+/* Four tabs on a small iPhone: each takes the room its word needs, so the names never touch. */
+@media (max-width: 400px) {
+  .seg-btn:nth-last-child(n + 4),
+  .seg-btn:nth-last-child(n + 4) ~ .seg-btn {
+    flex: 1 1 auto;
+    gap: 0.25rem;
+    padding-inline: 0.2rem;
+    font-size: 0.8rem;
+  }
+}
+
 .seg-btn--on {
   background: var(--surface-alt);
   color: var(--text);

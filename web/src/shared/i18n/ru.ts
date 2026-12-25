@@ -566,6 +566,8 @@ export const RU: Record<string, string> = {
   "{n} {n|bill|bills} to come": "ещё {n} {n|счёт|счёта|счетов}",
   "You've spent {amount} more than this cycle's budget.": "Вы потратили на {amount} больше бюджета цикла.",
   "The cycle is over with {amount} left.": "Цикл закончился, осталось {amount}.",
+  "Everyday money is spent exactly on plan: nothing is left until the cycle ends.": "Деньги на повседневное потрачены ровно по плану: до конца цикла больше ничего не осталось.",
+  "You're on plan, but there is no spare: {left} is left until the cycle ends.": "Вы в плане, но запаса нет: до конца цикла осталось {left}.",
   "Keep spending like you usually do. You have {have} a day; you usually need {need}.": "Тратьте как обычно. У вас {have} в день, обычно нужно {need}.",
   "To finish within budget, keep to {have} a day — you usually spend {need}.": "Чтобы уложиться в бюджет, держитесь {have} в день — обычно вы тратите {need}.",
   "\"Usual\" follows how you spent across your last {n} cycles, scaled to this month's budget.": "«Обычно» — это как вы тратили за последние {n} циклов, в масштабе бюджета этого месяца.",
