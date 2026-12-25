@@ -188,6 +188,7 @@ import { effectiveSpend } from "@/shared/utils/transaction";
 import { transactionKey } from "@/shared/utils/transactionKey";
 import { invalidateSpendingDataCaches } from "@/shared/stores/invalidateCaches";
 import { useAdjustmentsDataStore } from "@/shared/stores/viewData";
+import { useChargeNotesStore } from "@/shared/stores/chargeNotes";
 
 type AmountPreset = { id: string; label: string; min: number | null; max: number | null };
 
@@ -286,6 +287,8 @@ const maxAmount = ref("");
 const excludingKey = ref<string | null>(null);
 const adjustingKey = ref<string | null>(null);
 const adjustmentsData = useAdjustmentsDataStore();
+// Search finds your own notes too ("Colosseum").
+const chargeNotes = useChargeNotesStore();
 
 const categoryOptions = CATEGORY_PICKLIST;
 
@@ -311,7 +314,7 @@ const filteredTransactions = computed(() => {
     if (from && tx.date.slice(0, 10) < from) return false;
     if (!listFilters) return true;
     if (q) {
-      const merchant = `${tx.merchant_en} ${tx.merchant_he} ${knownMerchantName(tx.merchant_he) ?? ""} ${merchantDisplayName(tx)}`.toLowerCase();
+      const merchant = `${tx.merchant_en} ${tx.merchant_he} ${knownMerchantName(tx.merchant_he) ?? ""} ${merchantDisplayName(tx)} ${chargeNotes.noteFor(tx)}`.toLowerCase();
       if (!merchant.includes(q)) return false;
     }
     if (cat) {
@@ -549,6 +552,7 @@ watch(selectedMonth, () => {
 
 let stopRefresh: (() => void) | undefined;
 onMounted(() => {
+  void chargeNotes.ensure();
   void load();
   // A category change or split elsewhere (e.g. from the charge sheet) reloads the list.
   stopRefresh = onSpendingRefresh(() => void loadTransactions());

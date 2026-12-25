@@ -988,6 +988,24 @@ body {
   color: var(--text-muted);
 }
 
+.tx-sheet-usernote {
+  margin-top: 0.25rem;
+  font-size: 0.9rem;
+  font-style: italic;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.tx-note-input {
+  width: 100%;
+  min-height: 88px;
+  font: inherit;
+  font-size: 1rem; /* 16px: iOS does not zoom into the field */
+  line-height: 1.35;
+  color: var(--text);
+  resize: none;
+}
+
 .tx-sheet-actions {
   display: grid;
   gap: 0.5rem;
@@ -2992,6 +3010,21 @@ html.sheet-editor-open body {
   font-size: 0.76rem;
   font-weight: 550;
   line-height: 1.15;
+}
+
+/* Your own note on the charge: a third line across the row. */
+.tx-row-mobile .tx-row-note {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  min-width: 0;
+  margin-top: 0.1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  font-style: italic;
+  line-height: 1.2;
+  color: var(--text-muted);
 }
 
 .tx-row-mobile .tx-row-icon {
