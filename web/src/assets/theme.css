@@ -1682,7 +1682,8 @@ body {
 }
 
 .sheet-amount__input::placeholder {
-  color: var(--text-faint);
+  /* Paler than text: an empty amount must not look like an entered 0. */
+  color: color-mix(in srgb, var(--text) 38%, transparent);
 }
 
 .sheet-toggle-row {
@@ -2482,7 +2483,7 @@ body {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--text-faint);
+  background: color-mix(in srgb, var(--text) 40%, transparent);
 }
 
 .cat-row-bar--current .cat-row-bar-track > span {
@@ -4367,7 +4368,7 @@ button.bx-row {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--text-faint);
+  background: color-mix(in srgb, var(--text) 40%, transparent);
 }
 
 .bh-compare-row--now {

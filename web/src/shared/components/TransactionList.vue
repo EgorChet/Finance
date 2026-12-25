@@ -158,7 +158,7 @@
           />
           <span class="sheet-field__hint">{{ t("It stays with this charge, also when the statement is uploaded again.") }}</span>
         </label>
-        <p v-if="noteError" class="tx-cat-error">{{ noteError }}</p>
+        <p v-if="noteError" class="tx-cat-error" role="alert">{{ noteError }}</p>
       </template>
       <template v-if="noteRow" #footer>
         <button v-if="noteRow.note" type="button" class="btn" :disabled="noteSaving" @click="removeNote">
@@ -192,7 +192,7 @@
             {{ trip.name }}
           </button>
         </div>
-        <p v-if="tripError" class="tx-cat-error">{{ tripError }}</p>
+        <p v-if="tripError" class="tx-cat-error" role="alert">{{ tripError }}</p>
       </template>
     </BottomSheet>
 
