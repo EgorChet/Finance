@@ -30,6 +30,7 @@ import SheetEditor from "@/shared/components/SheetEditor.vue";
 import { saveMonthEstimate } from "@/shared/api/client";
 import { useAuthStore } from "@/shared/stores/auth";
 import { formatIls } from "@/shared/utils/format";
+import { friendlyError } from "@/shared/utils/friendlyError";
 
 const props = defineProps<{
   open: boolean;
@@ -73,7 +74,7 @@ async function persist(value: number | null, message: string) {
     emit("saved", message);
     emit("close");
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
+    error.value = friendlyError(e);
   } finally {
     busy.value = false;
   }

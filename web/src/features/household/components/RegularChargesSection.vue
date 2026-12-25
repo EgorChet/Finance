@@ -58,7 +58,7 @@
     <SheetEditor
       :open="!readonly && !!editing"
       :title="editingRule ? tr(editingRule.name) : ''"
-      :subtitle="editingRule ? rhythm(editingRule) : ''"
+      :subtitle="editingRule ? [rhythm(editingRule), editingBasis].filter(Boolean).join(' · ') : ''"
       save-label="Save"
       :busy="saving"
       :error="error"
@@ -284,8 +284,8 @@ const rows = computed(() =>
     } else if (s?.state === "unknown" && !s.date) {
       pill = { label: t("Not on the card yet"), cls: "ended" };
     }
-    const basis = s && s.state !== "posted" ? tr(s.basis) : "";
-    const meta = [rhythm(rule), when, basis].filter(Boolean).join(" · ");
+    // Where the amount comes from is written in the bill's own sheet: in the row it read like a date.
+    const meta = [rhythm(rule), when].filter(Boolean).join(" · ");
     return {
       id: rule.id,
       name: rule.name,
@@ -322,6 +322,11 @@ const monthlyAverage = computed(() =>
 watch(monthlyAverage, (v) => emit("monthly", v), { immediate: true });
 
 const editingRule = computed(() => allRules.value.find((r) => r.id === editing.value?.id) ?? null);
+/** What the set-aside amount is based on ("last charge", "usual of the last 3"); nothing once it is charged. */
+const editingBasis = computed(() => {
+  const s = editing.value ? statuses.value.get(editing.value.id) : undefined;
+  return s && s.state !== "posted" && s.basis ? t("amount: {basis}", { basis: tr(s.basis) }) : "";
+});
 const editingEstimate = computed(() => {
   const id = editing.value?.id;
   if (!id) return 0;
@@ -428,7 +433,7 @@ async function answer(sg: RegularSuggestion, yes: boolean) {
   }
 }
 
-onMounted(async () => {
+async function loadCycle() {
   try {
     const bundle = await homeData.load(auth.isDemo, auth.token || undefined);
     overrides.value = bundle.regular_charges ?? {};
@@ -465,12 +470,23 @@ onMounted(async () => {
   } catch (e) {
     // The list still shows with the usual amounts.
     console.warn("Bills on your card: could not load history", e);
-  } finally {
-    // Let the plan watcher emit first, then tell the page the numbers are settled.
-    await nextTick();
-    ready.value = true;
-    emit("ready");
   }
+}
+
+/** The budget, a recurring bill or an exclusion changed on this page: work the plan out again. */
+let reloading: Promise<void> = Promise.resolve();
+function reload(): Promise<void> {
+  reloading = reloading.then(loadCycle);
+  return reloading;
+}
+defineExpose({ reload });
+
+onMounted(async () => {
+  await reload();
+  // Let the plan watcher emit first, then tell the page the numbers are settled.
+  await nextTick();
+  ready.value = true;
+  emit("ready");
 });
 
 void props;

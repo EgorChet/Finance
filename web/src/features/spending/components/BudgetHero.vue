@@ -65,8 +65,9 @@
         <path v-if="gapOverArea" :d="gapOverArea" class="bh-chart-gap bh-chart-gap--over" />
         <path :d="planPath" class="bh-chart-plan" />
         <path v-if="actualPath" :d="actualPath" class="bh-chart-actual" />
-        <circle v-if="todayPoint" :cx="todayPoint.x" :cy="todayPoint.y" r="3.5" class="bh-chart-dot" />
       </svg>
+      <!-- Outside the stretched drawing, so it stays round at every width. -->
+      <span v-if="todayPoint" class="bh-today-dot" aria-hidden="true" :style="{ left: `${(todayPoint.x / W) * 100}%`, top: `${(todayPoint.y / H) * 100}%` }" />
       <span
         v-if="todayPoint && gapLabel"
         class="bh-gap-label"
@@ -91,7 +92,7 @@
         type="button"
         class="bh-zoom"
         @click.stop="zoomed = !zoomed"
-        @keydown.enter.stop
+        @keydown.stop
       >
         {{ zoomed ? t("Whole cycle") : t("Zoom in") }}
       </button>
@@ -178,7 +179,7 @@
             </li>
             <template v-if="extrasOpen">
               <li v-for="(e, i) in extras" :key="i" class="bh-rows-sub">
-                <span>+ {{ e.note || t("Extra") }}</span><span>{{ whole(e.extra) }}</span>
+                <span>+ {{ tr(e.note) || t("Extra") }}</span><span>{{ whole(e.extra) }}</span>
               </li>
             </template>
           </template>
@@ -549,3 +550,23 @@ onUnmounted(() => {
   if (sheetOpen.value) document.body.style.overflow = "";
 });
 </script>
+
+<style scoped>
+.bh-today-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--bh-tone);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+/* Small iPhones: the chip has about 115 px, so a slightly smaller type keeps "N more bills" whole. */
+@media (max-width: 400px) {
+  .bh-chips .bh-chip {
+    padding-inline: 0.45rem;
+    font-size: 0.68rem;
+  }
+}
+</style>

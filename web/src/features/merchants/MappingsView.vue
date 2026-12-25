@@ -1,11 +1,9 @@
 <template>
   <div class="md">
-    
     <AppLoader v-if="loading" :title="t('Loading merchants')" />
+    <p v-else-if="loadError" class="md-status md-status--error">{{ loadError }}</p>
     <template v-else>
-      <p v-if="statusMessage" class="md-status" :class="{ 'md-status--error': statusIsError }">{{ statusMessage }}</p>
-
-      <input v-model="searchQuery" class="input md-search" type="search" :placeholder="t('Search merchants')" autocomplete="off" />
+      <input v-model="searchQuery" class="input md-search" type="search" :placeholder="t('Search merchants')" :aria-label="t('Search merchants')" autocomplete="off" />
 
       <div class="md-controls">
         <div class="seg md-period" role="tablist" :aria-label="t('Period')">
@@ -13,20 +11,23 @@
             v-for="p in PERIODS"
             :key="p.id"
             type="button"
+            role="tab"
             class="seg-btn"
             :class="{ 'seg-btn--on': period === p.id }"
+            :aria-selected="period === p.id"
             @click="period = p.id"
           >
             {{ t(p.label) }}
           </button>
         </div>
-        <div class="md-sorts" role="tablist" :aria-label="t('Sort')">
+        <div class="md-sorts" role="group" :aria-label="t('Sort')">
           <button
             v-for="s in SORTS"
             :key="s.id"
             type="button"
             class="find-chip"
             :class="{ 'find-chip--on': sort === s.id }"
+            :aria-pressed="sort === s.id"
             @click="sort = s.id"
           >
             {{ t(s.label) }}
@@ -39,7 +40,7 @@
       </p>
 
       <ul v-if="shown.length" class="bx-list md-list">
-        <li v-for="(m, i) in shown" :key="m.hebrew">
+        <li v-for="(m, i) in listed" :key="m.hebrew">
           <button type="button" class="bx-row md-row" @click="open(m)">
             <span v-if="sort === 'spent' || sort === 'visits'" class="md-rank">{{ i + 1 }}</span>
             <MerchantIcon :merchant-he="m.hebrew" :merchant-en="m.english" :category="m.category" />
@@ -53,6 +54,11 @@
                 <span v-if="m.count > 1">{{ t("avg {amount}", { amount: formatIlsWhole(m.total / m.count) }) }}</span>
               </span>
             </span>
+          </button>
+        </li>
+        <li v-if="shown.length > LIST_SHOWN">
+          <button type="button" class="more-pill" :class="{ 'more-pill--open': showAll }" @click="showAll = !showAll">
+            {{ showAll ? t("Show fewer") : t("Show all {n}", { n: shown.length }) }}
           </button>
         </li>
       </ul>
@@ -95,6 +101,7 @@
             <span class="sheet-field__label">{{ t("Category") }}</span>
             <CategoryField v-model="draftCategory" :options="CATEGORY_PICKLIST" allow-empty empty-label="Uncategorized" />
           </label>
+          <p v-if="saveError" class="tx-cat-error" role="alert">{{ saveError }}</p>
           <button type="button" class="btn btn-primary md-sheet-save" :disabled="saving || !dirty" @click="save">
             {{ saving ? t("Saving…") : t("Save") }}
           </button>
@@ -107,7 +114,7 @@
 
 <script setup lang="ts">
 import { catName, dateTag, t } from "@/shared/i18n";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { saveRuleEntry, saveRules } from "@/shared/api/client";
 import { useAllReportStore } from "@/shared/stores/allReport";
@@ -121,6 +128,10 @@ import { useRulesDataStore } from "@/shared/stores/viewData";
 import { CATEGORY_PICKLIST } from "@/shared/categories";
 import type { Transaction } from "@/shared/types";
 import { formatIlsWhole } from "@/shared/utils/format";
+import { referenceDate } from "@/shared/utils/appDate";
+import { isoDateLocal } from "@/shared/utils/transactionPeriod";
+import { friendlyError } from "@/shared/utils/friendlyError";
+import { showToast } from "@/shared/composables/useToast";
 import { effectiveSpend } from "@/shared/utils/transaction";
 import { knownMerchantName, merchantDisplayName } from "@/shared/utils/merchantNames";
 
@@ -160,20 +171,17 @@ const rules = ref<Record<string, Rule>>({});
 const searchQuery = ref("");
 const period = ref<(typeof PERIODS)[number]["id"]>("12m");
 const sort = ref<(typeof SORTS)[number]["id"]>("spent");
-const statusMessage = ref("");
-const statusIsError = ref(false);
+const loadError = ref("");
+const saveError = ref("");
+/** The list opens on the first merchants of the chosen order; the rest sit behind "Show all". */
+const LIST_SHOWN = 30;
+const showAll = ref(false);
 const importing = ref(false);
 const importInput = ref<HTMLInputElement | null>(null);
 const selected = ref<Merchant | null>(null);
 const draftEnglish = ref("");
 const draftCategory = ref("");
 const saving = ref(false);
-
-function setStatus(message: string, isError = false) {
-  statusMessage.value = message;
-  statusIsError.value = isError;
-  if (!isError && message) setTimeout(() => (statusMessage.value = ""), 2500);
-}
 
 function shortDate(iso: string): string {
   return new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString(dateTag(), { day: "numeric", month: "short", year: "2-digit" });
@@ -184,9 +192,8 @@ const periodLabel = computed(() => PERIODS.find((p) => p.id === period.value)?.l
 const fromDate = computed(() => {
   const months = PERIODS.find((p) => p.id === period.value)?.months ?? 0;
   if (!months) return "";
-  const d = new Date();
-  d.setMonth(d.getMonth() - months);
-  return d.toISOString().slice(0, 10);
+  const d = referenceDate(auth.isDemo, auth.demoAsOf);
+  return isoDateLocal(new Date(d.getFullYear(), d.getMonth() - months, d.getDate()));
 });
 
 /** One row per merchant (by the name on the statement), from the charges in the period. */
@@ -232,7 +239,7 @@ const shown = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
   const list = q
     ? merchants.value.filter((m) =>
-        `${m.name} ${m.hebrew} ${m.english} ${m.category} ${knownMerchantName(m.hebrew) ?? ""}`.toLowerCase().includes(q),
+        `${m.name} ${m.hebrew} ${m.english} ${m.category} ${catName(m.category)} ${knownMerchantName(m.hebrew) ?? ""}`.toLowerCase().includes(q),
       )
     : merchants.value;
   const sorted = [...list];
@@ -243,10 +250,14 @@ const shown = computed(() => {
   return sorted;
 });
 
+const listed = computed(() => (showAll.value ? shown.value : shown.value.slice(0, LIST_SHOWN)));
+watch([searchQuery, period, sort], () => (showAll.value = false));
+
 const shownTotal = computed(() => shown.value.reduce((s, m) => s + m.total, 0));
 
 function open(m: Merchant) {
   selected.value = m;
+  saveError.value = "";
   const rule = rules.value[m.hebrew];
   draftEnglish.value = rule?.english?.trim() || (m.name !== m.hebrew ? m.name : "");
   draftCategory.value = rule?.category || (m.category === "Uncategorized" ? "" : m.category);
@@ -266,16 +277,17 @@ async function save() {
   const m = selected.value;
   if (!m || auth.readOnly) return;
   saving.value = true;
+  saveError.value = "";
   try {
     const entry = { hebrew: m.hebrew, english: draftEnglish.value.trim(), category: draftCategory.value || undefined };
     const res = await saveRuleEntry(entry, auth.token || undefined);
-    if (!res.ok) throw new Error("Server did not confirm save.");
+    if (!res.ok) throw new Error(t("Could not save"));
     rules.value = { ...rules.value, [m.hebrew]: { english: entry.english, category: entry.category } };
     invalidateRulesDataCaches();
     selected.value = null;
-    setStatus(t("Saved {name}.", { name: entry.english || m.name }));
+    showToast(t("Saved {name}.", { name: entry.english || m.name }));
   } catch (e) {
-    setStatus(e instanceof Error ? e.message : t("Could not save"), true);
+    saveError.value = friendlyError(e);
   } finally {
     saving.value = false;
   }
@@ -289,9 +301,11 @@ function seeCharges(m: Merchant) {
 function exportJson() {
   const blob = new Blob([JSON.stringify(rules.value, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
+  const url = URL.createObjectURL(blob);
+  a.href = url;
   a.download = "merchant_rules.json";
   a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 async function importJson(e: Event) {
@@ -301,9 +315,14 @@ async function importJson(e: Event) {
   if (!file || auth.readOnly) return;
   importing.value = true;
   try {
-    const imported = JSON.parse(await file.text()) as Record<string, Rule>;
+    let imported: Record<string, Rule> | null = null;
+    try {
+      imported = JSON.parse(await file.text()) as Record<string, Rule>;
+    } catch {
+      /* not JSON: reported below */
+    }
     if (!imported || typeof imported !== "object" || Array.isArray(imported)) {
-      throw new Error("JSON must be an object keyed by Hebrew merchant name.");
+      throw new Error(t("This file isn't a list of merchant names. Use a file saved with \"Export names\"."));
     }
     const next: Record<string, Rule> = { ...rules.value };
     for (const [he, rule] of Object.entries(imported)) {
@@ -314,12 +333,12 @@ async function importJson(e: Event) {
       };
     }
     const result = await saveRules(next as never, auth.token || undefined);
-    if (!result.saved) throw new Error("Server did not confirm save.");
+    if (!result.saved) throw new Error(t("Could not save"));
     invalidateRulesDataCaches();
     rules.value = next;
-    setStatus(t("Imported {n} names.", { n: Object.keys(imported).length }));
+    showToast(t("Imported {n} names.", { n: Object.keys(imported).length }));
   } catch (err) {
-    setStatus(err instanceof Error ? err.message : t("Import failed"), true);
+    showToast(friendlyError(err));
   } finally {
     importing.value = false;
   }
@@ -333,7 +352,7 @@ onMounted(async () => {
     transactions.value = report.transactions;
     rules.value = saved as Record<string, Rule>;
   } catch (e) {
-    setStatus(e instanceof Error ? e.message : t("Could not load merchants"), true);
+    loadError.value = friendlyError(e);
   } finally {
     loading.value = false;
   }

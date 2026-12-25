@@ -21,7 +21,7 @@
     <MerchantsView v-if="view === 'merchants'" />
     <TripsView v-else-if="view === 'trips'" />
 
-    <AppLoader v-else-if="loading" :title="t('Loading transactions')" :subtitle="t('Fetching your statement history')" />
+    <AppLoader v-else-if="loading || switchingMonth" :title="t('Loading transactions')" :subtitle="t('Fetching your statement history')" />
     <template v-else>
       <p v-if="error" class="browse-error">{{ error }}</p>
       <template v-else>
@@ -94,7 +94,7 @@
           :transactions="filteredTransactions"
           title=""
           show-category
-          :default-limit="100"
+          :default-limit="30"
           :cycle-start="period === 'cycle' ? periodFrom : null"
           :excludeable="!auth.readOnly"
           :adjustable="!auth.readOnly"
@@ -194,7 +194,8 @@ import { transactionKey } from "@/shared/utils/transactionKey";
 import type { ExtraCharge } from "@core/spending/extraCharges";
 import { withOpenCycleExtraCharges } from "@/features/spending/utils/pace";
 import { invalidateSpendingDataCaches } from "@/shared/stores/invalidateCaches";
-import { useAdjustmentsDataStore } from "@/shared/stores/viewData";
+import { useAdjustmentsDataStore, useExclusionsDataStore } from "@/shared/stores/viewData";
+import { showToast } from "@/shared/composables/useToast";
 import { useChargeNotesStore } from "@/shared/stores/chargeNotes";
 
 type AmountPreset = { id: string; label: string; min: number | null; max: number | null };
@@ -285,7 +286,13 @@ watch(
   (q) => {
     if (typeof q === "string") {
       searchQuery.value = q;
-      if (q) period.value = "all";
+      if (!q) return;
+      // "All charges" of one merchant: filters left from before must not hide some of them.
+      period.value = "all";
+      selectedMonth.value = "";
+      categoryFilter.value = "";
+      minAmount.value = "";
+      maxAmount.value = "";
     }
   },
 );
@@ -296,6 +303,7 @@ const maxAmount = ref("");
 const excludingKey = ref<string | null>(null);
 const adjustingKey = ref<string | null>(null);
 const adjustmentsData = useAdjustmentsDataStore();
+const exclusionsData = useExclusionsDataStore();
 // Search finds your own notes too ("Colosseum").
 const chargeNotes = useChargeNotesStore();
 
@@ -435,8 +443,15 @@ function applyDraftPreset(chip: AmountPreset) {
 }
 
 function applyAmount() {
-  minAmount.value = String(draftMin.value ?? "").trim();
-  maxAmount.value = String(draftMax.value ?? "").trim();
+  const clean = (raw: string) => {
+    const n = parseAmount(raw);
+    return n != null && n > 0 ? n : null;
+  };
+  let min = clean(draftMin.value);
+  let max = clean(draftMax.value);
+  if (min != null && max != null && min > max) [min, max] = [max, min];
+  minAmount.value = min == null ? "" : String(min);
+  maxAmount.value = max == null ? "" : String(max);
   sheet.value = null;
 }
 
@@ -482,8 +497,8 @@ async function loadTransactions(options: { background?: boolean } = {}) {
           );
     }
   } catch (e) {
-    if (!options.background) {
-      error.value = e instanceof Error ? e.message : t("Could not load transactions");
+    if (!options.background && month === (selectedMonth.value || null)) {
+      error.value = friendlyError(e);
       allTransactions.value = [];
     }
   }
@@ -510,7 +525,7 @@ async function load(options: { background?: boolean; force?: boolean } = {}) {
     extraCharges.value = bundle.extra_charges ?? [];
     await loadTransactions({ background: options.background });
   } catch (e) {
-    if (!options.background) error.value = e instanceof Error ? e.message : t("Could not load data");
+    if (!options.background) error.value = friendlyError(e);
   } finally {
     if (!options.background) loading.value = false;
   }
@@ -531,10 +546,11 @@ async function excludeTransaction(tx: Transaction) {
   try {
     await addExclusion({ transaction: tx, note: "Not my spend" }, auth.token || undefined);
     allTransactions.value = allTransactions.value.filter((t) => transactionKey(t) !== key);
-    adjustmentsData.invalidate();
+    exclusionsData.invalidate();
     invalidateSpendingDataCaches();
+    showToast(t("Excluded from totals"));
   } catch (e) {
-    window.alert(friendlyError(e));
+    showToast(friendlyError(e));
   } finally {
     excludingKey.value = null;
   }
@@ -558,16 +574,21 @@ async function adjustTransaction(tx: Transaction) {
     adjustmentsData.invalidate();
     invalidateSpendingDataCaches();
     await loadTransactions();
+    showToast(t("Saved"));
   } catch (e) {
-    window.alert(friendlyError(e));
+    showToast(friendlyError(e));
   } finally {
     adjustingKey.value = null;
   }
 }
 
-watch(selectedMonth, () => {
+/** While another month loads, the old month's charges must not stand under the new label. */
+const switchingMonth = ref(false);
+watch(selectedMonth, async (month) => {
   if (loading.value) return;
-  void loadTransactions();
+  switchingMonth.value = true;
+  await loadTransactions();
+  if (month === selectedMonth.value) switchingMonth.value = false;
 });
 
 let stopRefresh: (() => void) | undefined;

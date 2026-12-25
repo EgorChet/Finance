@@ -66,10 +66,11 @@ import { usePayslipsDataStore } from "@/features/money/stores/payslipsData";
 import { confirm } from "@/shared/composables/useConfirm";
 import { useAuthStore } from "@/shared/stores/auth";
 import { formatIlsWhole } from "@/shared/utils/format";
+import { friendlyError } from "@/shared/utils/friendlyError";
 import { paymentKindLabel, type PaymentKind, type Payslip } from "@core/salary/payslip";
 import { openPayslipPrint } from "@/features/household/utils/payslipPrint";
 
-const emit = defineEmits<{ saved: [string]; loaded: [Payslip[]] }>();
+const emit = defineEmits<{ saved: [string]; loaded: [list: Payslip[], failed: boolean] }>();
 const auth = useAuthStore();
 const store = usePayslipsDataStore();
 
@@ -149,10 +150,10 @@ async function load(force = false) {
     const res = await store.load(auth.isDemo, auth.token || undefined, force ? { force: true } : {});
     payslips.value = res.payslips;
   } catch (e) {
-    loadError.value = e instanceof Error ? e.message : String(e);
+    loadError.value = friendlyError(e);
   } finally {
     loaded.value = true;
-    emit("loaded", payslips.value);
+    emit("loaded", payslips.value, !!loadError.value);
   }
 }
 watch(
@@ -161,7 +162,7 @@ watch(
     if (d) payslips.value = d.payslips;
   },
 );
-watch(payslips, (list) => emit("loaded", list));
+watch(payslips, (list) => emit("loaded", list, !!loadError.value));
 
 async function onPick(e: Event) {
   const input = e.target as HTMLInputElement;
@@ -178,11 +179,12 @@ async function onPick(e: Event) {
       refused += result.rejected.length;
     }
     await load(true);
-    if (added) emit("saved", t("Added {n} {n|payslip|payslips}", { n: added }));
-    if (refused) emit("saved", t("{n} {n|page was|pages were} not added: not a payslip, or the numbers didn't add up", { n: refused }));
-    if (!added && !refused) emit("saved", t("Nothing to add"));
+    const done: string[] = [];
+    if (added) done.push(t("Added {n} {n|payslip|payslips}", { n: added }));
+    if (refused) done.push(t("{n} {n|page was|pages were} not added: not a payslip, or the numbers didn't add up", { n: refused }));
+    emit("saved", done.join(". ") || t("Nothing to add"));
   } catch (err) {
-    emit("saved", err instanceof Error ? err.message : String(err));
+    emit("saved", friendlyError(err));
   } finally {
     uploading.value = false;
   }
@@ -199,7 +201,7 @@ async function openOriginal() {
     window.open(`${url}#page=${page}`, "_blank", "noopener");
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   } catch (e) {
-    emit("saved", e instanceof Error ? e.message : String(e));
+    emit("saved", friendlyError(e));
   } finally {
     busy.value = false;
   }
@@ -220,8 +222,9 @@ async function removeOpen() {
     await deletePayslip(p.id, auth.token || undefined);
     openId.value = null;
     await load(true);
+    emit("saved", t("Payslip removed"));
   } catch (e) {
-    emit("saved", e instanceof Error ? e.message : String(e));
+    emit("saved", friendlyError(e));
   } finally {
     busy.value = false;
   }
