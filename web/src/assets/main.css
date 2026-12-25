@@ -277,7 +277,7 @@ button {
 }
 
 .toggle-switch-input:focus-visible + .toggle-switch-track {
-  outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -1558,7 +1558,8 @@ button {
 }
 
 .demo-banner-link {
-  display: inline;
+  position: relative;
+  display: inline-block;
   margin: 0;
   padding: 0;
   border: none;
