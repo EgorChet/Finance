@@ -10,7 +10,9 @@
  *    flexible spending is usually gone by each point of the cycle (e.g. 45% by day 10).
  *    Without enough history it falls back to an even split.
  * 3. Plan through the end of today = flexible money × curve. Buffer = plan − flexible spent.
- * 4. Colour: flexible money left vs what the plan still expects you to need, today included.
+ * 4. Colour: flexible money left vs what the plan still expects you to need: everything after
+ *    today + the part of today's share you haven't spent yet (today's charges are already out of
+ *    the money left; counting their need again turned the last days red with everything on plan).
  *      green  ≥ 90%  — keep going as usual
  *      yellow 75–90% — trim a little
  *      red    < 75%, or the money is already gone
@@ -100,6 +102,7 @@ export interface BudgetPlan {
   buffer: number;
   /** flexLeft ÷ daysLeft. */
   perDayLeft: number;
+  /** flexLeft ÷ what is still needed (after today + the unspent part of today's share). Sets the tone. */
   allowanceRatio: number;
   curve: SpendingCurve;
   /** Cumulative flexible spend at the end of each day so far (index 0 = day 1). */
@@ -440,11 +443,15 @@ export function computeBudgetPlan(
     rows.set(label, cur);
   };
   let committedPosted = 0;
+  let flexToday = 0;
   const postedChargeIds = new Set<string>();
   for (const tx of cycleTransactions) {
     const kind = committedKind(tx, start, rules);
     if (tx.notes?.startsWith("fixed_charge:")) postedChargeIds.add(tx.notes.slice("fixed_charge:".length));
-    if (!kind) continue;
+    if (!kind) {
+      if (tx.date.slice(0, 10) === todayIso) flexToday += effectiveSpend(tx);
+      continue;
+    }
     const amount = effectiveSpend(tx);
     committedPosted += amount;
     const label =
@@ -503,8 +510,8 @@ export function computeBudgetPlan(
   const planShareAt = (day: number) => curveAt(curve, day / cycleLength);
 
   // "Usually spent by now" is through the end of today — the same moment as `flexSpent` (which
-  // includes today's charges) and as the chart's plan line. The pace maths below (what is still
-  // expected ahead, today's allowance) keeps counting from the start of today.
+  // includes today's charges) and as the chart's plan line. What is usually still spent per day
+  // and the tight-cycle advice keep counting from the start of today.
   const plannedSoFar = roundMoney(flexBudget * planShareAt(dayIndex));
   const plannedBeforeToday = roundMoney(flexBudget * planShareAt(dayIndex - 1));
   const tight = cycle.history?.length
@@ -524,8 +531,15 @@ export function computeBudgetPlan(
   const planPerDay = cycleLength > 0 ? roundMoney(flexBudget / cycleLength) : 0;
   const planPerDayAhead = daysLeft > 0 ? roundMoney(expectedAhead / daysLeft) : 0;
   const perDayLeft = daysLeft > 0 ? roundMoney(Math.max(0, flexLeft) / daysLeft) : 0;
-  // No flexible money at all because the bills take more than the budget is "already gone", not on track.
-  const allowanceRatio = expectedAhead > 0 ? flexLeft / expectedAhead : flexLeft >= 0 && bills <= budget ? 1 : 0;
+  // The colour's need: after today + what's left of today's share. Spending over today's share takes
+  // from the money left but never lowers the need further, so a big overspend today always shows.
+  // A refund today doesn't raise it above today's share. Only the colour uses this, not the amounts.
+  const expectedToday = plannedSoFar - plannedBeforeToday;
+  const needAhead = roundMoney(
+    flexBudget - plannedSoFar + Math.max(0, expectedToday - Math.max(0, flexToday)),
+  );
+  // Nothing needed because the bills take more than the budget is "already gone", not on track.
+  const allowanceRatio = needAhead > 0 ? flexLeft / needAhead : flexLeft >= 0 && bills <= budget ? 1 : 0;
 
   let tone: BudgetPlanTone;
   let status: string;
