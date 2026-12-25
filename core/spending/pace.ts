@@ -140,8 +140,9 @@ function isoDate(d: Date): string {
 }
 
 function daysBetween(a: Date, b: Date): number {
-  const ms = b.getTime() - a.getTime();
-  return Math.floor(ms / 86400000);
+  // Rounded, not floored: both are local midnights, and the day the clocks go forward has 23 hours
+  // (in Israel every date after it used to come out a day short, and the cycle 30 days instead of 31).
+  return Math.round((b.getTime() - a.getTime()) / 86400000);
 }
 
 export function getBillingCycle(date: Date, cycleDay: number): BillingCycle {
@@ -245,7 +246,7 @@ function spendAtDay(
       fixedByMerchant.set(label, cur);
     } else {
       const cat = tx.category_en || "Uncategorized";
-      variableByCategory.set(cat, (variableByCategory.get(cat) || 0) + tx.charge_amount);
+      variableByCategory.set(cat, (variableByCategory.get(cat) || 0) + effectiveSpend(tx));
     }
   }
 
@@ -1522,8 +1523,7 @@ export function buildCycleReport(
   const includeFixed = options.includeFixed ?? true;
   const today = options.today ?? new Date();
   const todayNorm = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const { end: cycleEndIso } = getCycleRangeForStart(cycleStart, 10);
-  const cycleEnded = todayNorm > parseIsoDate(cycleEndIso);
+  const cycleEnded = todayNorm > parseIsoDate(cycleEnd);
   const label = openCycleTabLabel(cycleStart);
   // One input group: keep real twins (two EV Edge ₪175 pending) from a single statement.
   let txs = dedupeAcrossSnapshots([
@@ -1537,6 +1537,8 @@ export function buildCycleReport(
     cycleEnd,
     options.configuredCharges ?? [],
     label,
+    // The cycle starts on the cycle day: monthly charges are dated its first day.
+    Number(cycleStart.slice(8, 10)),
   );
   txs = transactionsInCycle(txs, cycleStart, cycleEnd, todayNorm, includeFixed);
 
