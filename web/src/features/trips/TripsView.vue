@@ -39,7 +39,7 @@
         :transactions="openTxs"
         title=""
         show-category
-        :default-limit="100"
+        :default-limit="30"
         :adjustable="canEdit"
         :adjusting-key="adjustingKey"
         @adjust="adjustTransaction"
@@ -121,6 +121,7 @@ import { cycleStartForDate, loadCycleDay, withOpenCycleExtraCharges } from "@/fe
 import { referenceDate } from "@/shared/utils/appDate";
 import { formatDate, formatIlsWhole, formatTransactionDate } from "@/shared/utils/format";
 import { friendlyError } from "@/shared/utils/friendlyError";
+import { showToast } from "@/shared/composables/useToast";
 import { confirm } from "@/shared/composables/useConfirm";
 import { adjustCharge } from "@/shared/composables/useAdjustCharge";
 import { upsertAdjustment } from "@/shared/api/client";
@@ -215,6 +216,7 @@ async function saveDraft() {
   try {
     await tripsStore.save(trip, auth.token || undefined);
     draft.value = null;
+    showToast(t("Saved"), undefined, 2500);
     if (d.isNew) openTripById(trip.id);
   } catch (e) {
     draftError.value = friendlyError(e);
@@ -265,7 +267,7 @@ async function load(options: { background?: boolean } = {}) {
       cycleDay,
     );
   } catch (e) {
-    if (!options.background) error.value = e instanceof Error ? e.message : t("Could not load trips");
+    if (!options.background) error.value = friendlyError(e);
   } finally {
     loading.value = false;
   }
@@ -280,9 +282,10 @@ async function adjustTransaction(tx: Transaction) {
     await upsertAdjustment({ transaction: tx, reimbursement: result.reimbursement, note: result.note }, auth.token || undefined);
     adjustmentsData.invalidate();
     invalidateSpendingDataCaches();
+    showToast(t("Saved"), undefined, 2500);
     await load({ background: true });
   } catch (e) {
-    window.alert(friendlyError(e));
+    showToast(friendlyError(e));
   } finally {
     adjustingKey.value = null;
   }

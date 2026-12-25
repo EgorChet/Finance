@@ -738,7 +738,7 @@ async function finishEditCharge(charge: ConfiguredCharge) {
     status.value = t("Enter a positive amount.");
     return;
   }
-  if (isOneTimeCharge(charge) && !chargeDisplayName(charge).trim()) {
+  if (!chargeDisplayName(charge, "")) {
     status.value = t("Enter a name for the charge.");
     return;
   }
@@ -1167,3 +1167,10 @@ onUnmounted(() => {
   window.removeEventListener("beforeunload", onBeforeUnload);
 });
 </script>
+
+<style scoped>
+/* In line with the rows below it, not flush with the card's edge. */
+.minor-sections__title {
+  padding-inline: 1.1rem;
+}
+</style>
