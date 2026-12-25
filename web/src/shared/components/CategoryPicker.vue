@@ -10,6 +10,7 @@
           type="button"
           class="cp-chip"
           :class="{ 'cp-chip--on': modelValue === c }"
+          :aria-pressed="modelValue === c"
           @click="pick(c)"
         >
           <CategoryIcon :category="c" size="sm" />
@@ -30,14 +31,13 @@
       />
     </label>
 
-    <div class="cp-list" role="listbox" :aria-label="t('Category')">
+    <div class="cp-list" role="group" :aria-label="t('Category')">
       <button
         v-if="emptyLabel && !query"
         type="button"
-        role="option"
         class="cp-row"
         :class="{ 'cp-row--on': !modelValue }"
-        :aria-selected="!modelValue"
+        :aria-pressed="!modelValue"
         @click="pick('')"
       >
         <span class="cp-any" aria-hidden="true">✱</span>
@@ -50,10 +50,9 @@
           v-for="c in group.items"
           :key="c"
           type="button"
-          role="option"
-          class="cp-row"
+            class="cp-row"
           :class="{ 'cp-row--on': modelValue === c }"
-          :aria-selected="modelValue === c"
+          :aria-pressed="modelValue === c"
           @click="pick(c)"
         >
           <CategoryIcon :category="c" size="sm" />

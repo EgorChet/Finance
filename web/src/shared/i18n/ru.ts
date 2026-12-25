@@ -314,6 +314,7 @@ export const RU: Record<string, string> = {
   "What was this BIT transfer for? Only this charge changes": "За что был этот перевод BIT? Изменится только эта операция",
   "Only this charge — other charges from this store stay as they are": "Только эта операция — остальные покупки в этом магазине не изменятся",
   "Split": "Разделить",
+  "Split charge": "Разделить операцию",
   "Edit split": "Изменить раздел",
   "Someone paid you back for part of it": "Вам вернули часть суммы",
   "Exclude from spending": "Исключить из расходов",

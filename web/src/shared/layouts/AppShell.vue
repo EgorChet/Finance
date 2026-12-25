@@ -8,6 +8,7 @@
         type="button"
         class="app-account-btn"
         :aria-label="t('Account, portfolio and add data')"
+        aria-haspopup="dialog"
         :aria-expanded="navOpen"
         @click="navOpen = !navOpen"
       >
@@ -18,7 +19,7 @@
     <Teleport to="body">
       <template v-if="navOpen">
         <div class="acct-backdrop" aria-hidden="true" @click="closeNav" />
-        <nav class="acct" :aria-label="t('Account')">
+        <div ref="navPanel" class="acct" role="dialog" aria-modal="true" :aria-label="t('Account')" tabindex="-1">
           <header class="acct-head">
             <span class="acct-avatar" aria-hidden="true">{{ auth.isDemo ? "👤" : accountInitial || "👤" }}</span>
             <strong class="acct-who">{{ auth.isDemo ? t("Demo household") : auth.userLabel || t("Account") }}</strong>
@@ -40,7 +41,7 @@
                 <circle cx="5" cy="7.5" r="0.9" fill="currentColor" /><circle cx="7.6" cy="4.9" r="0.9" fill="currentColor" /><circle cx="10.6" cy="5.6" r="0.9" fill="currentColor" />
               </svg>
               <span class="acct-label">{{ t("Palette") }}</span>
-              <div class="pal-switch" role="radiogroup" :aria-label="t('Palette')">
+              <div class="pal-switch" role="group" :aria-label="t('Palette')">
                 <button
                   v-for="p in PALETTE_OPTIONS"
                   :key="p.value"
@@ -49,7 +50,7 @@
                   class="pal-dot"
                   :class="{ 'pal-dot--on': app.palette === p.value }"
                   :style="{ '--dot': p.color }"
-                  :aria-checked="app.palette === p.value"
+                  :aria-pressed="app.palette === p.value"
                   :aria-label="t(p.label)"
                   :title="t(p.label)"
                   @click="app.setPalette(p.value)"
@@ -62,7 +63,7 @@
                 <path d="M1.75 8h12.5M8 1.75c1.9 1.8 2.75 3.9 2.75 6.25S9.9 12.45 8 14.25C6.1 12.45 5.25 10.35 5.25 8S6.1 3.55 8 1.75z" fill="none" stroke="currentColor" stroke-width="1.3" />
               </svg>
               <span class="acct-label">{{ t("Language") }}</span>
-              <div class="lang-switch" role="radiogroup" :aria-label="t('Language')">
+              <div class="lang-switch" role="group" :aria-label="t('Language')">
                 <button
                   v-for="opt in LANGS"
                   :key="opt.value"
@@ -70,7 +71,7 @@
                   role="radio"
                   class="lang-switch-btn"
                   :class="{ 'lang-switch-btn--on': locale === opt.value }"
-                  :aria-checked="locale === opt.value"
+                  :aria-pressed="locale === opt.value"
                   @click="setLocale(opt.value)"
                 >
                   {{ opt.label }}
@@ -124,11 +125,12 @@
               <span class="acct-label">{{ t("Sign out") }}</span>
             </button>
           </div>
-        </nav>
+        </div>
       </template>
     </Teleport>
 
     <main class="main main--with-tabbar">
+      <h1 v-if="screenTitle" class="page-title--sr">{{ t(screenTitle) }}</h1>
       <div
         class="ptr"
         :class="{ 'ptr--ready': pullDistance >= PULL_TRIGGER, 'ptr--busy': pullRefreshing, 'ptr--dragging': pullDistance > 0 }"
@@ -181,9 +183,9 @@
       :active-step="processStep"
     />
 
-    <div v-if="processError" class="process-error-overlay" role="alertdialog" aria-modal="true">
-      <div class="process-error-card">
-        <h3>{{ processErrorTitle }}</h3>
+    <div v-if="processError" class="process-error-overlay">
+      <div ref="errorPanel" class="process-error-card" role="alertdialog" aria-modal="true" aria-labelledby="process-error-title" tabindex="-1">
+        <h3 id="process-error-title">{{ processErrorTitle }}</h3>
         <p>{{ processError }}</p>
         <div class="process-error-actions">
           <button type="button" class="btn" @click="dismissProcessError">{{ t("Dismiss") }}</button>
@@ -192,9 +194,9 @@
       </div>
     </div>
 
-    <div v-if="uploadPromptFile" class="process-error-overlay" role="dialog" aria-modal="true">
-      <div class="process-error-card upload-type-card">
-        <h3>{{ t("Statement type") }}</h3>
+    <div v-if="uploadPromptFile" class="process-error-overlay">
+      <div ref="uploadPanel" class="process-error-card upload-type-card" role="dialog" aria-modal="true" aria-labelledby="upload-type-title" tabindex="-1">
+        <h3 id="upload-type-title">{{ t("Statement type") }}</h3>
         <p class="upload-type-file">{{ uploadPromptFile.name }}</p>
         <p class="upload-type-hint">
           {{ t("Exports around the 10th–13th are often still incomplete — pick Partial unless this file is the full official bill for the cycle. Final closes the month (pace tab, projections) — use only when nothing is missing. After you choose, processing continues in the background — you can keep using the app or leave.") }}
@@ -209,14 +211,16 @@
 
     <AppToast />
     <Teleport to="body">
-      <UploadJobToast
-        v-if="uploadToast"
-        :state="uploadToast.state"
-        :message="uploadToast.message"
-        :can-retry="Boolean(uploadRetry)"
-        @dismiss="dismissUploadToast"
-        @retry="retryUploadJob"
-      />
+      <div role="status" aria-live="polite">
+        <UploadJobToast
+          v-if="uploadToast"
+          :state="uploadToast.state"
+          :message="uploadToast.message"
+          :can-retry="Boolean(uploadRetry)"
+          @dismiss="dismissUploadToast"
+          @retry="retryUploadJob"
+        />
+      </div>
     </Teleport>
   </div>
 </template>
@@ -232,6 +236,7 @@ import AppLogo from "@/shared/components/AppLogo.vue";
 import ToggleSwitch from "@/shared/components/ToggleSwitch.vue";
 import UploadJobToast from "@/shared/components/UploadJobToast.vue";
 import AppToast from "@/shared/components/AppToast.vue";
+import { useDialog } from "@/shared/composables/useDialog";
 import {
   fetchUploadJob,
   startUploadJob,
@@ -369,9 +374,15 @@ watch(
   },
 );
 
-watch(navOpen, (open) => {
-  document.body.style.overflow = open ? "hidden" : "";
-});
+/** Read out by screen readers only: the tab bar already names the screen for the eye. */
+const screenTitle = computed(() => tabItems.value.find((item) => isTabActive(item.to))?.label);
+
+const navPanel = ref<HTMLElement | null>(null);
+const errorPanel = ref<HTMLElement | null>(null);
+const uploadPanel = ref<HTMLElement | null>(null);
+useDialog(navOpen, navPanel, { onEscape: closeNav });
+useDialog(() => !!processError.value, errorPanel, { onEscape: dismissProcessError });
+useDialog(() => !!uploadPromptFile.value, uploadPanel, { onEscape: cancelUploadPrompt });
 
 /** Quietly fetch what the Budget and Money tabs need while the first screen is being read, so they open with numbers in. */
 function warmTabs() {
@@ -394,7 +405,6 @@ onUnmounted(() => {
   stopUploadPolling();
   if (uploadDoneTimer) clearTimeout(uploadDoneTimer);
   portfolio.stopPolling();
-  document.body.style.overflow = "";
 });
 
 function clearStepTimer() {
