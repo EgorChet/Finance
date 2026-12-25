@@ -108,6 +108,10 @@ export const useAuthStore = defineStore("auth", () => {
         error.value = "Unknown name";
       } else if (/sign-in unavailable/i.test(msg)) {
         error.value = "Sign-in is not configured on the server yet.";
+      } else if (/too many sign-in attempts/i.test(msg)) {
+        error.value = "Too many sign-in attempts. Try again in a few minutes.";
+      } else if (/server error/i.test(msg)) {
+        error.value = "Server error. Try again in a minute.";
       } else if (/fetch|network|failed|load/i.test(msg)) {
         error.value = "Could not reach the server — check your connection and try again.";
       } else {
