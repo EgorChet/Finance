@@ -68,6 +68,8 @@ import { loadLivingBudgetData, loadLivingBudgetSegments, saveLivingBudget, valid
 import { ensureAuxCachesFresh } from "../middleware/auxCache.js";
 import { loadExtraCharges, parseExtraChargesBody, removeExtraCharges, saveExtraCharges } from "../services/extraCharges.js";
 import { chargeNoteKeyFromBody, listChargeNotes, saveChargeNote } from "../services/chargeNotes.js";
+import { loadTrips, removeTrip, saveTrip } from "../services/trips.js";
+import { normalizeTrip } from "../../../core/spending/trips.js";
 import { getKaspaHistory, getKaspaQuote } from "../services/kaspaPrice.js";
 import { mergeInvestments, withAllTime } from "../services/investment.js";
 import { ownerOnly } from "./payslips.js";
@@ -410,6 +412,30 @@ router.post("/charge-notes", async (req, res) => {
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : "Could not save the note" });
   }
+});
+
+/** Trips: name, dates and charges added or taken out by hand (see core/spending/trips.ts). */
+router.get("/trips", async (_req, res) => {
+  res.json({ trips: await loadTrips() });
+});
+
+router.post("/trips", async (req, res) => {
+  const trip = normalizeTrip((req.body as { trip?: unknown })?.trip);
+  if (typeof trip === "string") {
+    res.status(400).json({ error: trip });
+    return;
+  }
+  res.json({ saved: true, trips: await saveTrip(trip) });
+});
+
+router.post("/trips/remove", async (req, res) => {
+  const id = (req.body as { id?: unknown })?.id;
+  if (typeof id !== "string" || !id.trim()) {
+    res.status(400).json({ error: "id required" });
+    return;
+  }
+  const result = await removeTrip(id.trim());
+  res.json({ ok: true, removed: result.removed, trips: result.trips });
 });
 
 /** Regular charges (bills / subscriptions set aside until they post): lines switched off, hand-set amounts. */
