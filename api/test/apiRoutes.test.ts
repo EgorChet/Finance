@@ -63,7 +63,7 @@ before(async () => {
 after(() => server.close());
 
 test("no token, no data", async () => {
-  for (const url of ["/api/months", "/api/home-data", "/api/payslips", "/api/investments", "/api/kaspa", "/api/rules"]) {
+  for (const url of ["/api/months", "/api/home-data", "/api/payslips", "/api/investments", "/api/kaspa", "/api/rules", "/api/trips", "/api/charge-notes"]) {
     assert.equal((await call("GET", url)).status, 401, url);
   }
 });
@@ -102,6 +102,12 @@ test("bad input is a 400 with a JSON error, never a hang", async () => {
     ["POST", "/api/adjustments", { key: "2026-01-01|x|5.00", reimbursement: 0 }],
     ["DELETE", "/api/statements/%25E0", undefined],
     ["POST", "/api/exclusions", "{broken"],
+    ["POST", "/api/charge-notes", {}],
+    ["POST", "/api/charge-notes", { key: "2026-01-01|shop|5.00" }],
+    ["POST", "/api/charge-notes", { key: "2026-01-01|shop|5.00", text: 5 }],
+    ["POST", "/api/trips", {}],
+    ["POST", "/api/trips", { trip: { id: "t", name: "", start: "x", end: "y" } }],
+    ["POST", "/api/trips/remove", { id: 5 }],
   ];
   for (const [method, url, body] of cases) {
     const r = await call(method, url, owner, body);
@@ -132,6 +138,19 @@ test("changes sent at the same moment are all kept", async () => {
   await each((i) => call("POST", "/api/exclusions", owner, { key: `2026-01-01|shop${i}|5.00` }));
   await each((i) => call("POST", "/api/adjustments", owner, { key: `2026-01-01|shop${i}|5.00`, reimbursement: 1 }));
   await each((i) => call("POST", "/api/rules/entry", owner, { hebrew: `shop${i}`, english: `Shop ${i}` }));
+  const trip = (i: number) => ({ id: `trip-${i}`, name: `Trip ${i}`, start: "2026-01-01", end: "2026-01-05", include: [], exclude: [] });
+  await each((i) => call("POST", "/api/trips", owner, { trip: trip(i) }));
+  await each((i) => call("POST", "/api/charge-notes", owner, { key: `2026-01-01|shop${i}|5.00`, text: `note ${i}` }));
+  assert.equal((await call("GET", "/api/trips", owner)).body.trips.length, n);
+  assert.equal((await call("GET", "/api/charge-notes", owner)).body.total, n);
+  await Promise.all([0, 1, 2].map((i) => call("POST", "/api/trips/remove", owner, { id: `trip-${i}` })));
+  assert.equal((await call("GET", "/api/trips", owner)).body.trips.length, n - 3);
+  // No JSON body: nothing is saved or removed.
+  for (const url of ["/api/trips", "/api/trips/remove", "/api/charge-notes"]) {
+    assert.equal((await call("POST", url, owner, "x", { "Content-Type": "text/plain" })).status, 400, url);
+  }
+  assert.equal((await call("GET", "/api/trips", owner)).body.trips.length, n - 3);
+  assert.equal((await call("GET", "/api/charge-notes", owner)).body.total, n);
   assert.equal((await call("GET", "/api/exclusions", owner)).body.total, n);
   assert.equal((await call("GET", "/api/adjustments", owner)).body.total, n);
   const rules = (await call("GET", "/api/rules", owner)).body;

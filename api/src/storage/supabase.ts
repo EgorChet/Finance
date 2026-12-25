@@ -18,6 +18,8 @@ import type {
 } from "../types.js";
 import * as local from "./local.js";
 import type { ExtraChargesData } from "../../../core/spending/extraCharges.js";
+import type { ChargeNotesData } from "../../../core/spending/chargeNotes.js";
+import type { TripsData } from "../../../core/spending/trips.js";
 
 const SUPABASE_URL = process.env.SUPABASE_URL || "";
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY || "";
@@ -173,6 +175,22 @@ export async function writeFixedCharges(data: FixedChargesData): Promise<void> {
   await writeState("fixed_charges", data);
 }
 
+/** Notes on single charges (app_state id "charge_notes"). */
+export async function readChargeNotes(): Promise<ChargeNotesData> {
+  if (!supabaseConfigured()) return local.readChargeNotes();
+  const data = await readState<ChargeNotesData>("charge_notes");
+  return { entries: data?.entries || [], updated_at: data?.updated_at ?? null };
+}
+
+export async function writeChargeNotes(data: ChargeNotesData): Promise<void> {
+  if (!supabaseConfigured()) {
+    await local.writeChargeNotes(data);
+    return;
+  }
+  data.updated_at = new Date().toISOString();
+  await writeState("charge_notes", data);
+}
+
 /** Charges from a second card (app_state id "extra_charges"). */
 export async function readExtraCharges(): Promise<ExtraChargesData> {
   if (!supabaseConfigured()) return local.readExtraCharges();
@@ -187,6 +205,22 @@ export async function writeExtraCharges(data: ExtraChargesData): Promise<void> {
   }
   data.updated_at = new Date().toISOString();
   await writeState("extra_charges", data);
+}
+
+/** Trips (app_state id "trips"). */
+export async function readTrips(): Promise<TripsData> {
+  if (!supabaseConfigured()) return local.readTrips();
+  const data = await readState<TripsData>("trips");
+  return { trips: data?.trips || [], updated_at: data?.updated_at ?? null };
+}
+
+export async function writeTrips(data: TripsData): Promise<void> {
+  if (!supabaseConfigured()) {
+    await local.writeTrips(data);
+    return;
+  }
+  data.updated_at = new Date().toISOString();
+  await writeState("trips", data);
 }
 
 export async function readLivingBudget(): Promise<LivingBudgetData> {

@@ -13,9 +13,13 @@
         {{ t("Merchants") }}
         <span v-if="merchantsWaiting > 0" class="seg-badge">{{ merchantsWaiting }}</span>
       </button>
+      <button type="button" role="tab" class="seg-btn" :class="{ 'seg-btn--on': view === 'trips' }" :aria-selected="view === 'trips'" @click="setView('trips')">
+        {{ t("Trips") }}
+      </button>
     </div>
 
     <MerchantsView v-if="view === 'merchants'" />
+    <TripsView v-else-if="view === 'trips'" />
 
     <AppLoader v-else-if="loading" :title="t('Loading transactions')" :subtitle="t('Fetching your statement history')" />
     <template v-else>
@@ -167,6 +171,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { onSpendingRefresh } from "@/features/spending/composables/useSpendingRefresh";
 import { useRoute, useRouter } from "vue-router";
 import MerchantsView from "@/features/merchants/MerchantsView.vue";
+import TripsView from "@/features/trips/TripsView.vue";
 import { useReviewDataStore } from "@/features/merchants/stores/reviewData";
 import { addExclusion, fetchReport, upsertAdjustment } from "@/shared/api/client";
 import AppLoader from "@/shared/components/AppLoader.vue";
@@ -186,8 +191,11 @@ import { CATEGORY_PICKLIST, rollupCategory } from "@/shared/categories";
 import { formatIls, formatIlsWhole } from "@/shared/utils/format";
 import { effectiveSpend } from "@/shared/utils/transaction";
 import { transactionKey } from "@/shared/utils/transactionKey";
+import type { ExtraCharge } from "@core/spending/extraCharges";
+import { withOpenCycleExtraCharges } from "@/features/spending/utils/pace";
 import { invalidateSpendingDataCaches } from "@/shared/stores/invalidateCaches";
 import { useAdjustmentsDataStore } from "@/shared/stores/viewData";
+import { useChargeNotesStore } from "@/shared/stores/chargeNotes";
 
 type AmountPreset = { id: string; label: string; min: number | null; max: number | null };
 
@@ -204,10 +212,11 @@ const router = useRouter();
 const reviewData = useReviewDataStore();
 
 /** Charges (search everything) or Merchants (label new ones, edit saved names). */
-type BrowseViewName = "charges" | "categories" | "merchants";
-const view = computed<BrowseViewName>(() =>
-  route.query.view === "merchants" ? "merchants" : route.query.view === "categories" ? "categories" : "charges",
-);
+type BrowseViewName = "charges" | "categories" | "merchants" | "trips";
+const view = computed<BrowseViewName>(() => {
+  const v = route.query.view;
+  return v === "merchants" || v === "categories" || v === "trips" ? v : "charges";
+});
 const merchantsWaiting = computed(() => (auth.readOnly && !auth.isDemo ? 0 : reviewData.data?.queue.length ?? 0));
 
 function setView(next: BrowseViewName) {
@@ -281,11 +290,14 @@ watch(
   },
 );
 const categoryFilter = ref("");
+const extraCharges = ref<ExtraCharge[]>([]);
 const minAmount = ref("");
 const maxAmount = ref("");
 const excludingKey = ref<string | null>(null);
 const adjustingKey = ref<string | null>(null);
 const adjustmentsData = useAdjustmentsDataStore();
+// Search finds your own notes too ("Colosseum").
+const chargeNotes = useChargeNotesStore();
 
 const categoryOptions = CATEGORY_PICKLIST;
 
@@ -311,7 +323,7 @@ const filteredTransactions = computed(() => {
     if (from && tx.date.slice(0, 10) < from) return false;
     if (!listFilters) return true;
     if (q) {
-      const merchant = `${tx.merchant_en} ${tx.merchant_he} ${knownMerchantName(tx.merchant_he) ?? ""} ${merchantDisplayName(tx)}`.toLowerCase();
+      const merchant = `${tx.merchant_en} ${tx.merchant_he} ${knownMerchantName(tx.merchant_he) ?? ""} ${merchantDisplayName(tx)} ${chargeNotes.noteFor(tx)}`.toLowerCase();
       if (!merchant.includes(q)) return false;
     }
     if (cat) {
@@ -458,7 +470,16 @@ async function loadTransactions(options: { background?: boolean } = {}) {
     // All months: shared cache (instant on return, refreshed in the background).
     const report = month ? await fetchReport(demo, month, token) : await allReport.load(demo, token);
     if (month === (selectedMonth.value || null)) {
-      allTransactions.value = [...report.transactions];
+      // All months: the open cycle's second-card charges when it has no partial statement yet.
+      allTransactions.value = month
+        ? [...report.transactions]
+        : withOpenCycleExtraCharges(
+            [...report.transactions],
+            extraCharges.value,
+            months.value,
+            cycleStartForDate(referenceDate(auth.isDemo, auth.demoAsOf), loadCycleDay()),
+            loadCycleDay(),
+          );
     }
   } catch (e) {
     if (!options.background) {
@@ -475,6 +496,7 @@ async function load(options: { background?: boolean; force?: boolean } = {}) {
 
   if (cached) {
     months.value = cached.months;
+    extraCharges.value = cached.extra_charges ?? [];
     loading.value = false;
     await loadTransactions();
     void load({ background: true });
@@ -485,6 +507,7 @@ async function load(options: { background?: boolean; force?: boolean } = {}) {
   try {
     const bundle = await homeData.load(demo, token, options);
     months.value = bundle.months;
+    extraCharges.value = bundle.extra_charges ?? [];
     await loadTransactions({ background: options.background });
   } catch (e) {
     if (!options.background) error.value = e instanceof Error ? e.message : t("Could not load data");
@@ -549,6 +572,7 @@ watch(selectedMonth, () => {
 
 let stopRefresh: (() => void) | undefined;
 onMounted(() => {
+  void chargeNotes.ensure();
   void load();
   // A category change or split elsewhere (e.g. from the charge sheet) reloads the list.
   stopRefresh = onSpendingRefresh(() => void loadTransactions());

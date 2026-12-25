@@ -9,11 +9,13 @@ import { billingCycleLabel, roundMoney } from "@core/utils/format";
 import { effectiveSpend } from "@core/utils/transaction";
 import { defaultPaceSettings, type PaceSettings } from "@core/spending/paceSettings";
 import type { RegularChargeOverrides } from "@core/spending/regularCharges";
+import { normalizeTrip, upsertTrip, type Trip } from "@core/spending/trips";
 import type { ConfiguredCharge } from "@/features/household/utils/fixedCharges";
 import type { LivingBudgetMonthTopup, LivingBudgetSegment } from "@/features/household/utils/livingBudget";
 import type { MerchantRules, MonthItem, SpendingReport, Transaction } from "@/shared/types";
 import { knownMerchantName } from "@/shared/utils/merchantNames";
 import { transactionKey } from "@/shared/utils/transactionKey";
+import { chargeNoteKey, chargeNotesMap, setChargeNote, type ChargeNote } from "@core/spending/chargeNotes";
 import {
   DEMO_AI_GUESSES,
   DEMO_CYCLE_DAY,
@@ -36,9 +38,12 @@ interface DemoState {
   exclusions: Record<string, { note?: string; added_at: string; tx: Transaction }>;
   adjustments: Record<string, { reimbursement: number; note?: string; added_at: string; tx: Transaction }>;
   categories: Record<string, string>;
+  /** Notes on single charges, as the API keeps them. */
+  charge_notes: ChargeNote[];
   reviewed: string[];
   deleted_months: string[];
   settings: PaceSettings;
+  trips: Trip[];
 }
 
 function today(): string {
@@ -65,9 +70,11 @@ function initialState(): DemoState {
     exclusions: {},
     adjustments: {},
     categories: {},
+    charge_notes: [],
     reviewed: [],
     deleted_months: [],
     settings: { ...defaultPaceSettings(), cycle_day: DEMO_CYCLE_DAY },
+    trips: [],
   };
   if (starter.transfer) {
     state.exclusions[transactionKey(starter.transfer)] = { note: "Moved to savings — not spending", added_at: now, tx: starter.transfer };
@@ -332,6 +339,7 @@ const GET: Record<string, Handler> = {
     return combined(list, s);
   },
   "/fixed-charges": (s) => ({ charges: s.fixed_charges }),
+  "/trips": (s) => ({ trips: s.trips ?? [] }),
   "/living-budget": (s) => s.living_budget,
   "/regular-charges": (s) => ({ overrides: s.regular_charges }),
   "/rules": (s) => s.rules,
@@ -371,6 +379,10 @@ const GET: Record<string, Handler> = {
     }));
     return { entries, total: entries.length };
   },
+  "/charge-notes": (s) => {
+    const entries = [...chargeNotesMap(s.charge_notes).entries()].map(([key, text]) => ({ key, text }));
+    return { entries, total: entries.length };
+  },
   "/adjustments": (s) => {
     const entries = Object.entries(s.adjustments).map(([key, a]) => ({
       key,
@@ -389,6 +401,17 @@ const GET: Record<string, Handler> = {
 };
 
 const WRITE: Record<string, Handler> = {
+  "/trips": (s, _q, body) => {
+    const trip = normalizeTrip(body?.trip);
+    if (typeof trip === "string") throw new Error(trip);
+    s.trips = upsertTrip(s.trips ?? [], trip, new Date().toISOString());
+    return { saved: true, trips: s.trips };
+  },
+  "/trips/remove": (s, _q, body) => {
+    const before = (s.trips ?? []).length;
+    s.trips = (s.trips ?? []).filter((t) => t.id !== body?.id);
+    return { ok: true, removed: s.trips.length !== before, trips: s.trips };
+  },
   "/regular-charges": (s, _q, body) => {
     s.regular_charges = body?.overrides ?? {};
     return { saved: true, overrides: s.regular_charges };
@@ -450,6 +473,14 @@ const WRITE: Record<string, Handler> = {
   "/adjustments/remove": (s, _q, body) => {
     delete s.adjustments[body.key];
     return { ok: true };
+  },
+  "/charge-notes": (s, _q, body) => {
+    const t = body?.transaction;
+    if (!t) throw new Error("Charge not found");
+    const key = chargeNoteKey(t);
+    const next = setChargeNote({ entries: s.charge_notes ?? [] }, key, body?.text ?? "");
+    s.charge_notes = next.entries;
+    return { ok: true, key, text: chargeNotesMap(next.entries).get(key) ?? "" };
   },
 };
 

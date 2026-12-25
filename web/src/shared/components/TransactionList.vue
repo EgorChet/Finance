@@ -49,6 +49,7 @@
               class="tx-amount-secondary"
               :class="{ 'tx-row-amount--refund': row.tx.charge_amount < 0 }"
             >{{ row.amountParts.secondary }}</span>
+            <span v-if="row.note" class="tx-row-note">{{ row.note }}</span>
           </span>
         </component>
       </section>
@@ -76,13 +77,22 @@
                 {{ sheetRow.dateLabel }}<span v-if="sheetRow.category"> · {{ catName(sheetRow.category) }}</span>
               </div>
               <div v-if="sheetRow.reimbursementLabel" class="tx-sheet-note">{{ sheetRow.reimbursementLabel }}</div>
+              <div v-if="sheetRow.note" class="tx-sheet-usernote">{{ sheetRow.note }}</div>
             </div>
             <div class="tx-sheet-actions">
+              <button v-if="adjustable" type="button" class="tx-sheet-action" @click="openNote">
+                <span class="tx-sheet-action-title">{{ sheetRow.note ? t("Edit note") : t("Add a note") }}</span>
+                <span class="tx-sheet-action-hint">{{ t("In your own words, e.g. a cozy cafe near the Colosseum") }}</span>
+              </button>
               <button v-if="adjustable" type="button" class="tx-sheet-action" @click="openCategory">
                 <span class="tx-sheet-action-title">{{ sheetRow.tx.category_override ? t("Category: {name}", { name: catName(sheetRow.category) }) : t("Change category") }}</span>
                 <span class="tx-sheet-action-hint">
                   {{ isBitTransfer(sheetRow.tx) ? t("What was this BIT transfer for? Only this charge changes") : t("Only this charge — other charges from this store stay as they are") }}
                 </span>
+              </button>
+              <button v-if="adjustable && trips.length" type="button" class="tx-sheet-action" @click="openTrips">
+                <span class="tx-sheet-action-title">{{ sheetTripsLabel }}</span>
+                <span class="tx-sheet-action-hint">{{ t("Count it in a trip, e.g. a flight paid before you left") }}</span>
               </button>
               <button v-if="adjustable" type="button" class="tx-sheet-action" @click="runSheet('adjust')">
                 <span class="tx-sheet-action-title">{{ t(sheetRow.adjustLabel) }}</span>
@@ -128,6 +138,61 @@
         >
           {{ savingCategory ? t("Saving…") : t("Save") }}
         </button>
+      </template>
+    </BottomSheet>
+
+    <BottomSheet :open="!!noteRow" :title="noteRow ? noteRow.merchant : ''" @close="noteRow = null">
+      <template v-if="noteRow">
+        <p class="tx-cat-meta">{{ formatChargeAmount(noteRow.tx) }} · {{ formatTransactionDate(noteRow.tx.date) }}</p>
+        <label class="sheet-field">
+          <span class="sheet-field__label">{{ t("Note") }}</span>
+          <textarea
+            v-model="noteDraft"
+            class="tx-note-input"
+            rows="3"
+            :maxlength="CHARGE_NOTE_MAX_LENGTH"
+            enterkeyhint="done"
+            autocomplete="off"
+            :placeholder="t('e.g. a cozy cafe near the Colosseum')"
+            @keydown.enter.exact.prevent="saveNote"
+          />
+          <span class="sheet-field__hint">{{ t("It stays with this charge, also when the statement is uploaded again.") }}</span>
+        </label>
+        <p v-if="noteError" class="tx-cat-error">{{ noteError }}</p>
+      </template>
+      <template v-if="noteRow" #footer>
+        <button v-if="noteRow.note" type="button" class="btn" :disabled="noteSaving" @click="removeNote">
+          {{ t("Remove note") }}
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="noteSaving || !noteDraft.trim() || noteDraft.trim() === noteRow.note"
+          @click="saveNote"
+        >
+          {{ noteSaving ? t("Saving…") : t("Save") }}
+        </button>
+      </template>
+    </BottomSheet>
+
+    <BottomSheet :open="!!tripRow" :title="tripRow ? tripRow.merchant : ''" @close="tripRow = null">
+      <template v-if="tripRow">
+        <p class="tx-cat-meta">{{ formatChargeAmount(tripRow.tx) }} · {{ formatTransactionDate(tripRow.tx.date) }}</p>
+        <div class="find-options">
+          <button
+            v-for="trip in trips"
+            :key="trip.id"
+            type="button"
+            class="find-option"
+            :class="{ 'find-option--on': inTrip(tripRow.tx, trip) }"
+            :aria-pressed="inTrip(tripRow.tx, trip)"
+            :disabled="tripSaving"
+            @click="toggleTrip(trip)"
+          >
+            {{ trip.name }}
+          </button>
+        </div>
+        <p v-if="tripError" class="tx-cat-error">{{ tripError }}</p>
       </template>
     </BottomSheet>
 
@@ -219,7 +284,7 @@
 
 <script setup lang="ts">
 import { catName, dateTag, t, t as i18n } from "@/shared/i18n";
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import type { Transaction } from "@/shared/types";
 import { chargeAmountParts, formatChargeAmount, formatIls, formatIlsWhole, formatTransactionDate } from "@/shared/utils/format";
 import BottomSheet from "@/shared/components/BottomSheet.vue";
@@ -237,11 +302,15 @@ import SheetAmountInput from "@/shared/components/SheetAmountInput.vue";
 import { addExclusion, fetchRegularCharges, removeAdjustment, removeExclusion, saveRegularCharges, upsertAdjustment } from "@/shared/api/client";
 import { customRuleKey, type RegularChargeOverrides } from "@core/spending/regularCharges";
 import { useAuthStore } from "@/shared/stores/auth";
+import { useTripsStore } from "@/features/trips/stores/trips";
+import { inTrip, setTripMembership, tripsWithTransaction, type Trip } from "@core/spending/trips";
 import { useAdjustmentsDataStore, useExclusionsDataStore } from "@/shared/stores/viewData";
 import { invalidateAllDataCaches, invalidateSpendingDataCaches } from "@/shared/stores/invalidateCaches";
 import { emitSpendingRefresh } from "@/features/spending/composables/useSpendingRefresh";
 import { transactionKey } from "@/shared/utils/transactionKey";
 import { HOLD_NOTE, isHold } from "@/shared/utils/holds";
+import { useChargeNotesStore } from "@/shared/stores/chargeNotes";
+import { CHARGE_NOTE_MAX_LENGTH, cleanChargeNoteText } from "@core/spending/chargeNotes";
 
 type SortKey = "date" | "merchant" | "category" | "amount";
 
@@ -283,6 +352,10 @@ const emit = defineEmits<{
 }>();
 
 const actingKey = computed(() => props.adjustingKey || props.excludingKey);
+
+// Your own words on a charge ("a cozy cafe near the Colosseum"), shown under it in every list.
+const chargeNotes = useChargeNotesStore();
+onMounted(() => void chargeNotes.ensure());
 
 const showAll = ref(false);
 const currentPage = ref(1);
@@ -359,6 +432,7 @@ const visibleRows = computed(() => {
     amount: t.effective_amount ?? t.charge_amount,
     amountParts: chargeAmountParts(t),
     adjustLabel: t.reimbursement ? "Edit split" : "Split",
+    note: chargeNotes.noteFor(t),
     reimbursementLabel: t.reimbursement
       ? t.reimbursement_note?.startsWith(HOLD_NOTE)
         ? i18n("hold {total} · counted as {amount}", { total: formatIls(t.charge_amount), amount: formatIls(t.charge_amount - t.reimbursement) })
@@ -441,6 +515,44 @@ const sheetRow = ref<TxRow | null>(null);
 function openSheet(row: TxRow) {
   if (actingKey.value === row.key) return;
   sheetRow.value = row;
+  if (props.adjustable) {
+    const auth = useAuthStore();
+    void tripsStore.load(auth.isDemo, auth.token || undefined).catch(() => undefined);
+  }
+}
+
+// ── Trips: put a charge in a trip (a flight paid weeks before) or take it out ──
+const tripsStore = useTripsStore();
+const trips = computed(() => tripsStore.trips);
+const tripRow = ref<TxRow | null>(null);
+const tripSaving = ref(false);
+const tripError = ref("");
+
+const sheetTripsLabel = computed(() => {
+  const row = sheetRow.value;
+  if (!row) return "";
+  const names = tripsWithTransaction(row.tx, trips.value).map((trip) => trip.name);
+  return names.length ? t("Trip: {name}", { name: names.join(", ") }) : t("Add to a trip");
+});
+
+function openTrips() {
+  tripRow.value = sheetRow.value;
+  tripError.value = "";
+  closeSheet();
+}
+
+async function toggleTrip(trip: Trip) {
+  const row = tripRow.value;
+  if (!row || tripSaving.value) return;
+  tripSaving.value = true;
+  tripError.value = "";
+  try {
+    await tripsStore.save(setTripMembership(trip, row.tx, !inTrip(row.tx, trip)), useAuthStore().token || undefined);
+  } catch (e) {
+    tripError.value = friendlyError(e);
+  } finally {
+    tripSaving.value = false;
+  }
 }
 
 function closeSheet() {
@@ -583,6 +695,53 @@ async function saveRegular() {
   } finally {
     regularSaving.value = false;
   }
+}
+
+// ── Note: your own words on one charge ──
+const noteRow = ref<TxRow | null>(null);
+const noteDraft = ref("");
+const noteSaving = ref(false);
+const noteError = ref("");
+
+function openNote() {
+  noteRow.value = sheetRow.value;
+  noteDraft.value = sheetRow.value?.note ?? "";
+  noteError.value = "";
+  closeSheet();
+}
+
+async function writeNote(text: string) {
+  const row = noteRow.value;
+  if (!row || noteSaving.value) return;
+  const previous = row.note;
+  const clean = cleanChargeNoteText(text);
+  if (clean === previous) {
+    noteRow.value = null;
+    return;
+  }
+  noteSaving.value = true;
+  noteError.value = "";
+  try {
+    await chargeNotes.save(row.tx, clean);
+    noteRow.value = null;
+    showToast(clean ? t("Note saved") : t("Note removed"), {
+      label: t("Undo"),
+      run: () => void chargeNotes.save(row.tx, previous).catch(() => undefined),
+    });
+  } catch (e) {
+    noteError.value = friendlyError(e);
+  } finally {
+    noteSaving.value = false;
+  }
+}
+
+function saveNote() {
+  if (!noteDraft.value.trim()) return;
+  void writeNote(noteDraft.value);
+}
+
+function removeNote() {
+  void writeNote("");
 }
 
 function openCategory() {
