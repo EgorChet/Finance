@@ -1,6 +1,7 @@
 import * as local from "./local.js";
 import * as supabase from "./supabase.js";
 import { useLocalFileStorage } from "./paths.js";
+import { withLock } from "../utils/locks.js";
 import { invalidateStatementsCache, readStatementsWithCache } from "./statementsCache.js";
 
 /** Supabase by default when credentials are set; STORAGE=local forces disk files. */
@@ -14,9 +15,27 @@ export async function readStatements(): Promise<import("../types.js").Statements
   return readStatementsWithCache(readStatementsRaw);
 }
 
-export async function writeStatements(data: import("../types.js").StatementsData): Promise<void> {
-  invalidateStatementsCache();
-  await store.writeStatements(data);
+async function writeStatements(data: import("../types.js").StatementsData): Promise<void> {
+  try {
+    await store.writeStatements(data);
+  } finally {
+    invalidateStatementsCache();
+  }
+}
+
+/**
+ * Read the statements fresh, change them, and write them back if `change` says so, one change at a time.
+ * Keep slow work (the analyzer) outside: everyone else waits.
+ */
+export function updateStatements<T>(
+  change: (data: import("../types.js").StatementsData) => Promise<{ save: boolean; result: T }>,
+): Promise<T> {
+  return withLock("statements", async () => {
+    const data = await readStatementsRaw();
+    const { save, result } = await change(data);
+    if (save) await writeStatements(data);
+    return result;
+  });
 }
 
 export const discoverXlsxFiles = store.discoverXlsxFiles;

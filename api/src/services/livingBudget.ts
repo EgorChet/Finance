@@ -3,6 +3,7 @@ import { applyMonthBases, resolveMonthBases, type LivingBudgetMonthBase } from "
 import { cycleStartForDate } from "../../../core/spending/pace.js";
 import { listPayslips } from "./payslips/payslipService.js";
 import { readLivingBudget, writeLivingBudget } from "../storage/index.js";
+import { withLock } from "../utils/locks.js";
 
 export const ONGOING_THROUGH_MONTH = "2035-12";
 const MONTH_RE = /^\d{4}-\d{2}$/;
@@ -204,48 +205,55 @@ export function validateLivingBudget(
   return validateLivingBudgetMonthTopups(monthTopups, segments, charges);
 }
 
-export async function saveLivingBudget(
+export function saveLivingBudget(
   segments: LivingBudgetSegment[],
   monthTopups: LivingBudgetMonthTopup[] = [],
   charges: FixedCharge[] = [],
   /** Undefined keeps what is stored (the Budget page doesn't send them back). */
   monthEstimates?: LivingBudgetMonthEstimate[],
 ): Promise<LivingBudgetData> {
-  const normalized: LivingBudgetData = {
-    segments: segments.map(normalizeSegment).sort((a, b) => a.from_month.localeCompare(b.from_month)),
-    month_topups: monthTopups.map(normalizeMonthTopup).sort((a, b) => a.month.localeCompare(b.month)),
-    month_estimates: monthEstimates === undefined ? loadLivingBudgetData().month_estimates || [] : normalizeEstimates(monthEstimates),
-  };
-  const error = validateLivingBudget(normalized.segments, normalized.month_topups, charges);
-  if (error) throw new Error(error);
-  await writeLivingBudget(normalized);
-  cached = null;
-  await refreshLivingBudgetCache();
-  const persisted = loadLivingBudgetData();
-  if (persisted.segments.length !== normalized.segments.length) {
-    throw new Error(
-      "Living budget did not persist — check that Render has deployed the latest API and Supabase credentials are set.",
-    );
-  }
-  return persisted;
+  return withLock("living_budget", async () => {
+    // What is stored now, not the cache: the month estimates kept below must not be old ones.
+    await refreshLivingBudgetCache();
+    const normalized: LivingBudgetData = {
+      segments: segments.map(normalizeSegment).sort((a, b) => a.from_month.localeCompare(b.from_month)),
+      month_topups: monthTopups.map(normalizeMonthTopup).sort((a, b) => a.month.localeCompare(b.month)),
+      month_estimates: monthEstimates === undefined ? loadLivingBudgetData().month_estimates || [] : normalizeEstimates(monthEstimates),
+    };
+    const error = validateLivingBudget(normalized.segments, normalized.month_topups, charges);
+    if (error) throw new Error(error);
+    await writeLivingBudget(normalized);
+    cached = null;
+    await refreshLivingBudgetCache();
+    const persisted = loadLivingBudgetData();
+    if (persisted.segments.length !== normalized.segments.length) {
+      throw new Error(
+        "Living budget did not persist — check that Render has deployed the latest API and Supabase credentials are set.",
+      );
+    }
+    return persisted;
+  });
 }
 
 /** Set (or clear with null) what is expected to be taken home for one month. */
-export async function setMonthEstimate(month: string, amount: number | null): Promise<LivingBudgetData> {
-  if (!MONTH_RE.test(month)) throw new Error("Month must be YYYY-MM");
-  const current = loadLivingBudgetData();
-  const others = (current.month_estimates || []).filter((e) => e.month !== month);
-  const next = amount == null ? others : [...others, { month, amount }];
-  const normalized: LivingBudgetData = {
-    segments: current.segments,
-    month_topups: current.month_topups || [],
-    month_estimates: normalizeEstimates(next),
-  };
-  if (amount != null && !normalized.month_estimates!.some((e) => e.month === month)) throw new Error("Amount must be a positive number");
-  await writeLivingBudget(normalized);
-  cached = null;
-  await refreshLivingBudgetCache();
-  return loadLivingBudgetData();
+export function setMonthEstimate(month: string, amount: number | null): Promise<LivingBudgetData> {
+  return withLock("living_budget", async () => {
+    if (!MONTH_RE.test(month)) throw new Error("Month must be YYYY-MM");
+    await refreshLivingBudgetCache();
+    const current = loadLivingBudgetData();
+    const others = (current.month_estimates || []).filter((e) => e.month !== month);
+    const next = amount == null ? others : [...others, { month, amount }];
+    const normalized: LivingBudgetData = {
+      segments: current.segments,
+      month_topups: current.month_topups || [],
+      month_estimates: normalizeEstimates(next),
+    };
+    if (amount != null && !normalized.month_estimates!.some((e) => e.month === month)) throw new Error("Amount must be a positive number");
+    await writeLivingBudget(normalized);
+    cached = null;
+    await refreshLivingBudgetCache();
+    return loadLivingBudgetData();
+  });
 }
 
 export interface EffectiveLivingBudget {
@@ -259,19 +267,30 @@ export interface EffectiveLivingBudget {
   payslip_nets: Record<string, number>;
 }
 
+let lastPayslipNets: { nets: Record<string, number>; suggestion: number | null } | null = null;
+
+/**
+ * Net pay by month from the payslips. When they cannot be read the last answer is used; with none it
+ * fails, because without payslips the budget would quietly fall back to other salary figures.
+ */
+async function payslipNets(): Promise<{ nets: Record<string, number>; suggestion: number | null }> {
+  try {
+    const payslips = await listPayslips();
+    const nets: Record<string, number> = {};
+    for (const p of payslips) nets[p.id] = p.totals.netPayable || p.totals.net;
+    const latest = payslips[0];
+    lastPayslipNets = { nets, suggestion: latest ? latest.totals.netPayable || latest.totals.net : null };
+  } catch (e) {
+    if (!lastPayslipNets) throw e;
+    console.warn("Payslips: could not read, using the last figures", e);
+  }
+  return lastPayslipNets;
+}
+
 /** "Now" decides which month the open cycle is; payslips are only read, never changed here. */
 export async function effectiveLivingBudget(now: Date, cycleDay: number): Promise<EffectiveLivingBudget> {
   const data = loadLivingBudgetData();
-  let nets: Record<string, number> = {};
-  let suggestion: number | null = null;
-  try {
-    const payslips = await listPayslips();
-    for (const p of payslips) nets[p.id] = p.totals.netPayable || p.totals.net;
-    const latest = payslips[0];
-    suggestion = latest ? latest.totals.netPayable || latest.totals.net : null;
-  } catch {
-    nets = {};
-  }
+  const { nets, suggestion } = await payslipNets();
   const currentMonth = cycleStartForDate(now, cycleDay).slice(0, 7);
   const bases = resolveMonthBases({ estimates: data.month_estimates || [], payslipNets: nets, currentMonth });
   return {

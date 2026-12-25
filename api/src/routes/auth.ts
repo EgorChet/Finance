@@ -1,4 +1,6 @@
-import { Router } from "express";
+import { asyncRouter } from "../middleware/asyncRouter.js";
+import { clientKey } from "../middleware/clientIp.js";
+import { LoginLimiter } from "../middleware/loginLimiter.js";
 import { userCanEdit, userCanEditBudget,
   authEnabled,
   bearerToken,
@@ -9,20 +11,31 @@ import { userCanEdit, userCanEditBudget,
 } from "../auth.js";
 import { listAuthUsers, loginLabelsConfigured, parseUsername, userProfile } from "../users.js";
 
-const router = Router();
+const router = asyncRouter();
+const limiter = new LoginLimiter();
 
 router.get("/status", (_req, res) => {
   res.json({ auth_required: authEnabled() });
 });
 
 router.post("/login", (req, res) => {
-  const { password, username } = req.body as { password?: string; username?: string };
+  const body = req.body as { password?: unknown; username?: unknown };
+  const password = typeof body.password === "string" ? body.password : "";
+  const username = typeof body.username === "string" ? body.username : "";
   if (authEnabled() && !loginLabelsConfigured()) {
     res.status(503).json({ error: "Sign-in unavailable" });
     return;
   }
-  const userId = parseUsername(username ?? "");
+  const client = clientKey(req.ip);
+  const wait = authEnabled() ? limiter.retryAfter(client) : 0;
+  if (wait) {
+    res.setHeader("Retry-After", String(wait));
+    res.status(429).json({ error: "Too many sign-in attempts. Try again in a few minutes." });
+    return;
+  }
+  const userId = parseUsername(username);
   if (!userId) {
+    if (authEnabled()) limiter.recordFailure(client);
     res.status(401).json({ error: "Unknown name" });
     return;
   }
@@ -38,9 +51,11 @@ router.post("/login", (req, res) => {
     return;
   }
   if (!password || !checkPassword(password, userId)) {
+    limiter.recordFailure(client);
     res.status(401).json({ error: "Invalid password" });
     return;
   }
+  limiter.recordSuccess(client);
   const profile = userProfile(userId);
   res.json({
     token: createToken(userId),

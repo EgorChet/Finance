@@ -1,8 +1,8 @@
-import { Router } from "express";
+import { asyncRouter } from "../middleware/asyncRouter.js";
 import multer from "multer";
 import { promises as fs } from "fs";
 import path from "path";
-import { analyzeFileBuffer, analyzerUsesPublicUrl, isPublicRenderAnalyzerUrl, normalizeAnalyzerUrl, reanalyzeAll, translateMerchant, warmAnalyzer } from "../services/analyzerClient.js";
+import { analyzeFileBuffer, analyzerUsesPublicUrl, isPublicRenderAnalyzerUrl, normalizeAnalyzerUrl, translateMerchant, warmAnalyzer } from "../services/analyzerClient.js";
 import {
   deleteStatementByKey,
   DEFAULT_PACE_MONTHS,
@@ -22,9 +22,11 @@ import {
 } from "../services/reportService.js";
 import {
   ingestStatementBuffer,
+  MAX_STATEMENT_BYTES,
   parseStatementType,
   uploadErrorResponse,
 } from "../services/statementUpload.js";
+import { reanalyzeStored } from "../services/reanalyze.js";
 import { createUploadJob, getUploadJob } from "../services/uploadJobs.js";
 import { getFinalizeVersion } from "../services/finalizeVersion.js";
 import { buildGuessQueue, buildLabelHints, saveLabelSuggestions } from "../services/labelHints.js";
@@ -46,12 +48,11 @@ import {
   readStatements,
   writeReviewProgress,
   writeRules,
-  writeStatements, readInvestments, writeInvestments } from "../storage/index.js";
+  updateStatements, readInvestments, writeInvestments } from "../storage/index.js";
 import {
   addExclusion,
   listExclusions,
   removeExclusion,
-  transactionKey,
 } from "../services/exclusions.js";
 import {
   listAdjustments,
@@ -72,23 +73,20 @@ import { mergeInvestments, withAllTime } from "../services/investment.js";
 import { ownerOnly } from "./payslips.js";
 import { getFxcnQuote } from "../services/fxcnQuote.js";
 import { getMarketSnapshot } from "../services/marketSnapshot.js";
-import type { FixedCharge, LivingBudgetMonthTopup, LivingBudgetSegment, MerchantRules } from "../types.js";
+import type { FixedCharge, LivingBudgetMonthTopup, LivingBudgetSegment, SpendingReport, StatementsData } from "../types.js";
 import { readPaceSettings, writePaceSettings } from "../storage/index.js";
 import { normalizePaceSettings, withPaceSettings, type PaceSettings } from "../../../core/spending/paceSettings.js";
+import { withLock } from "../utils/locks.js";
+import { chargeKey, checkEntries, countParam, reviewProgressBody, rulesBody, settingsBody, text } from "../utils/requestInput.js";
 import { computeSpendingSummary } from "../../../core/summary.js";
 import type { MonthItem as CoreMonthItem, SpendingReport as CoreSpendingReport } from "../../../core/types.js";
 
-const upload = multer({ storage: multer.memoryStorage() });
-const router = Router();
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_STATEMENT_BYTES } });
+const router = asyncRouter();
 router.use("/payslips", payslipsRouter);
 
-router.use(async (_req, _res, next) => {
-  try {
-    await ensureAuxCachesFresh();
-    next();
-  } catch (e) {
-    next(e);
-  }
+router.use((_req, _res, next) => {
+  ensureAuxCachesFresh().then(() => next(), next);
 });
 
 router.get("/health", async (req, res) => {
@@ -126,8 +124,11 @@ router.get("/investments", ownerOnly, async (_req, res) => {
 });
 
 router.put("/investments", ownerOnly, async (req, res) => {
-  const next = mergeInvestments(await readInvestments(), req.body);
-  await writeInvestments(next);
+  const next = await withLock("investments", async () => {
+    const merged = mergeInvestments(await readInvestments(), req.body);
+    await writeInvestments(merged);
+    return merged;
+  });
   res.json({ kaspa_usd: next.kaspa_usd ?? null, fxcn_usd: next.fxcn_usd ?? null });
 });
 
@@ -186,7 +187,7 @@ router.get("/home-data", async (req, res) => {
   const data = await loadStatementsRepaired();
   const version = await getFinalizeVersion();
   const months = monthCatalog(data).sort((a, b) => b.key.localeCompare(a.key));
-  const paceMonths = Math.max(1, Number(req.query.pace_months ?? DEFAULT_PACE_MONTHS));
+  const paceMonths = countParam(req.query.pace_months, DEFAULT_PACE_MONTHS);
   const paceKeys = recentBillingKeys(data, paceMonths);
   const { report, scopedReports } = await getPaceBundleAsync(data, paceKeys, version);
   const budget = await effectiveLivingBudget(householdNow(), (await loadPaceSettings()).cycle_day);
@@ -223,7 +224,7 @@ router.get("/settings", async (_req, res) => {
 });
 
 router.put("/settings", async (req, res) => {
-  const next = normalizePaceSettings({ ...(req.body as object), updated_at: new Date().toISOString() });
+  const next = normalizePaceSettings({ ...settingsBody(req), updated_at: new Date().toISOString() });
   await writePaceSettings(next as unknown as Record<string, unknown>);
   res.json(next);
 });
@@ -275,30 +276,40 @@ router.get("/summary", async (req, res) => {
   res.json({ ...summary, currency: "ILS", settings: { cycle_day: settings.cycle_day } });
 });
 
-async function loadStatementsRepaired(): Promise<Awaited<ReturnType<typeof readStatements>>> {
+async function loadStatementsRepaired(): Promise<StatementsData> {
   const data = await readStatements();
+  if (!(await repairStatements(data))) return data;
+  // Something to repair: do it again on a fresh copy, in turn with other changes, and store that one.
+  return updateStatements(async (fresh) => ({ save: await repairStatements(fresh), result: fresh }));
+}
+
+async function repairStatements(data: StatementsData): Promise<boolean> {
   const repaired = repairMiskeyedStatements(data);
   const version = await getFinalizeVersion();
   const restored = ensureProvisionalSpillRestored(data, version, householdNow());
-  if (repaired > 0 || restored) {
-    await writeStatements(data);
-  }
-  return data;
+  return repaired > 0 || restored;
 }
 
 router.delete("/statements/:key", async (req, res) => {
-  const key = decodeURIComponent(String(req.params.key || "").trim());
+  let key = "";
+  try {
+    key = decodeURIComponent(String(req.params.key || "").trim());
+  } catch {
+    /* a broken escape: refused below */
+  }
   if (!isSafeStatementKey(key)) {
     res.status(400).json({ error: "Invalid statement key" });
     return;
   }
-  const data = await readStatements();
-  if (!deleteStatementByKey(data, key)) {
+  const { deleted, total } = await updateStatements(async (data) => {
+    const deleted = deleteStatementByKey(data, key);
+    return { save: deleted, result: { deleted, total: Object.keys(data.statements).length } };
+  });
+  if (!deleted) {
     res.status(404).json({ error: "Statement not found" });
     return;
   }
-  await writeStatements(data);
-  res.json({ ok: true, key, total_months: Object.keys(data.statements).length });
+  res.json({ ok: true, key, total_months: total });
 });
 
 router.get("/report", async (req, res) => {
@@ -317,7 +328,7 @@ router.get("/report", async (req, res) => {
       .map((m) => m.key)
       .filter((k) => k >= from && k <= to);
   } else if (monthsParam) {
-    const count = Math.max(1, Number(monthsParam));
+    const count = countParam(monthsParam, DEFAULT_PACE_MONTHS);
     keys = recentBillingKeys(data, count);
   }
 
@@ -344,11 +355,7 @@ router.put("/fixed-charges", async (req, res) => {
     res.status(400).json({ error: "charges array required" });
     return;
   }
-  const error = validateFixedCharges(charges);
-  if (error) {
-    res.status(400).json({ error });
-    return;
-  }
+  checkEntries(() => validateFixedCharges(charges), "Each charge needs an id, a name, a category, an amount and months");
   const saved = await saveFixedCharges(charges);
   res.json({ saved: true, charges: saved });
 });
@@ -434,11 +441,7 @@ router.put("/living-budget", async (req, res) => {
     return;
   }
   const charges = loadFixedCharges();
-  const error = validateLivingBudget(segments, monthTopups, charges);
-  if (error) {
-    res.status(400).json({ error });
-    return;
-  }
+  checkEntries(() => validateLivingBudget(segments, monthTopups, charges), "Each budget entry needs an amount and months");
   const saved = await saveLivingBudget(segments, monthTopups, charges);
   res.json({ saved: true, segments: saved.segments, month_topups: saved.month_topups || [], month_estimates: saved.month_estimates || [] });
 });
@@ -449,25 +452,14 @@ router.get("/exclusions", async (_req, res) => {
 });
 
 router.post("/exclusions", async (req, res) => {
-  const { key, note, transaction } = req.body as {
-    key?: string;
-    note?: string;
-    transaction?: { date: string; merchant_he: string; charge_amount: number };
-  };
-  const resolvedKey =
-    key?.trim() ||
-    (transaction ? transactionKey(transaction as import("../types.js").Transaction) : "");
-  if (!resolvedKey) {
-    res.status(400).json({ error: "key or transaction required" });
-    return;
-  }
-  const entry = await addExclusion(resolvedKey, note);
+  const body = req.body as { key?: unknown; note?: unknown; transaction?: unknown };
+  const entry = await addExclusion(chargeKey(body), text(body.note) || undefined);
   res.json({ ok: true, entry });
 });
 
 router.post("/exclusions/remove", async (req, res) => {
-  const { key } = req.body as { key?: string };
-  if (!key?.trim()) {
+  const key = text((req.body as { key?: unknown }).key);
+  if (!key) {
     res.status(400).json({ error: "key required" });
     return;
   }
@@ -481,51 +473,37 @@ router.get("/adjustments", async (_req, res) => {
 });
 
 router.post("/adjustments", async (req, res) => {
-  const { key, reimbursement, note, transaction } = req.body as {
-    key?: string;
-    reimbursement?: number;
-    note?: string;
-    transaction?: { date: string; merchant_he: string; charge_amount: number };
-  };
-  const resolvedKey =
-    key?.trim() ||
-    (transaction ? transactionKey(transaction as import("../types.js").Transaction) : "");
-  if (!resolvedKey) {
-    res.status(400).json({ error: "key or transaction required" });
-    return;
-  }
-  if (reimbursement == null || !Number.isFinite(Number(reimbursement))) {
+  const body = req.body as { key?: unknown; reimbursement?: unknown; note?: unknown; transaction?: unknown };
+  const key = chargeKey(body);
+  if (body.reimbursement == null || !Number.isFinite(Number(body.reimbursement))) {
     res.status(400).json({ error: "reimbursement required" });
     return;
   }
-  const entry = await upsertAdjustment(resolvedKey, Number(reimbursement), note);
+  const reimbursement = Math.round(Number(body.reimbursement) * 100) / 100;
+  if (reimbursement <= 0) {
+    res.status(400).json({ error: "Reimbursement must be greater than zero" });
+    return;
+  }
+  const entry = await upsertAdjustment(key, reimbursement, text(body.note) || undefined);
   res.json({ ok: true, entry });
 });
 
 /** Category for one charge (e.g. what a BIT transfer was for). category: null clears it. */
 router.post("/adjustments/category", async (req, res) => {
-  const { key, category, transaction } = req.body as {
-    key?: string;
-    category?: string | null;
-    transaction?: { date: string; merchant_he: string; charge_amount: number };
-  };
-  const resolvedKey =
-    key?.trim() || (transaction ? transactionKey(transaction as import("../types.js").Transaction) : "");
-  if (!resolvedKey) {
-    res.status(400).json({ error: "key or transaction required" });
+  const body = req.body as { key?: unknown; category?: unknown; transaction?: unknown };
+  const key = chargeKey(body);
+  const category = typeof body.category === "string" ? body.category : null;
+  if (text(category).length > 60) {
+    res.status(400).json({ error: "Category name too long" });
     return;
   }
-  try {
-    await setChargeCategory(resolvedKey, category ?? null);
-    res.json({ ok: true, key: resolvedKey, category: category ?? null });
-  } catch (e) {
-    res.status(400).json({ error: e instanceof Error ? e.message : "Could not save category" });
-  }
+  await setChargeCategory(key, category);
+  res.json({ ok: true, key, category });
 });
 
 router.post("/adjustments/remove", async (req, res) => {
-  const { key } = req.body as { key?: string };
-  if (!key?.trim()) {
+  const key = text((req.body as { key?: unknown }).key);
+  if (!key) {
     res.status(400).json({ error: "key required" });
     return;
   }
@@ -533,97 +511,87 @@ router.post("/adjustments/remove", async (req, res) => {
   res.json({ ok: true });
 });
 
+/** Put the saved rules on every stored statement. Reads the rules in turn, so the latest ones win. */
+function applyStoredRules(): Promise<number> {
+  return updateStatements(async (statements) => ({
+    result: await applyMerchantRules(statements, await readRules(), await getFinalizeVersion()),
+    save: true,
+  }));
+}
+
 router.put("/rules", async (req, res) => {
-  try {
-    const rules = normalizeMerchantRules(req.body as MerchantRules);
+  const rules = normalizeMerchantRules(rulesBody(req));
+  const persisted = await withLock("rules", async () => {
     await writeRules(rules);
-    const persisted = normalizeMerchantRules(await readRules());
-    const sent = JSON.stringify(rules, Object.keys(rules).sort());
-    const got = JSON.stringify(persisted, Object.keys(persisted).sort());
-    if (sent !== got) {
-      res.status(500).json({
-        error: "Merchant rules did not persist — check that Render has deployed the latest API and Supabase credentials are set.",
-      });
-      return;
-    }
-    const statements = await readStatements();
-    const version = await getFinalizeVersion();
-    const updated = await applyMerchantRules(statements, rules, version);
-    await writeStatements(statements);
-    res.json({ saved: true, updated_transactions: updated });
-  } catch (e) {
-    const message = e instanceof Error ? e.message : "Save failed";
-    res.status(500).json({ error: message });
+    return normalizeMerchantRules(await readRules());
+  });
+  const sent = JSON.stringify(rules, Object.keys(rules).sort());
+  const got = JSON.stringify(persisted, Object.keys(persisted).sort());
+  if (sent !== got) {
+    res.status(500).json({
+      error: "Merchant rules did not persist — check that Render has deployed the latest API and Supabase credentials are set.",
+    });
+    return;
   }
+  res.json({ saved: true, updated_transactions: await applyStoredRules() });
 });
 
-router.post("/rules/entry", async (req, res) => {
-  try {
-    const { hebrew, english, category } = req.body as {
-      hebrew: string;
-      english: string;
-      category?: string;
-    };
-    if (!hebrew?.trim()) {
-      res.status(400).json({ error: "hebrew required" });
-      return;
-    }
+/** Save one merchant's name and category next to the other rules. */
+function saveRule(hebrew: string, english: unknown, category: unknown): Promise<void> {
+  return withLock("rules", async () => {
     const rules = await readRules();
-    rules[hebrew.trim()] = {
-      english: (english || "").trim(),
-      category: category || null,
-    };
+    rules[hebrew] = { english: text(english), category: (typeof category === "string" && category) || null };
     await writeRules(rules);
-    const statements = await readStatements();
-    const version = await getFinalizeVersion();
-    const updated = await applyMerchantRules(statements, rules, version);
-    await writeStatements(statements);
-    res.json({ ok: true, updated_transactions: updated });
-  } catch (e) {
-    const message = e instanceof Error ? e.message : "Save failed";
-    res.status(500).json({ error: message });
+  });
+}
+
+router.post("/rules/entry", async (req, res) => {
+  const { hebrew, english, category } = req.body as Record<string, unknown>;
+  if (!text(hebrew)) {
+    res.status(400).json({ error: "hebrew required" });
+    return;
   }
+  await saveRule(text(hebrew), english, category);
+  res.json({ ok: true, updated_transactions: await applyStoredRules() });
 });
 
 router.post("/sync", async (req, res) => {
   const autoTranslate = req.body?.auto_translate !== false;
   const data = await readStatements();
-  const rules = await readRules();
   const files = await discoverXlsxFiles();
-  const synced: string[] = [];
+  const analyzed: { filePath: string; hash: string; report: SpendingReport }[] = [];
 
+  // Slow part first; the statements are read again for the change itself.
   for (const filePath of files) {
     const buffer = await fs.readFile(filePath);
     const hash = fileHash(buffer);
     if (isCachedFile(data, hash)) continue;
-    const report = await analyzeFileBuffer(buffer, path.basename(filePath), autoTranslate);
-    const key = rememberReport(data, report, filePath, path.basename(filePath), hash);
-    synced.push(key);
+    analyzed.push({ filePath, hash, report: await analyzeFileBuffer(buffer, path.basename(filePath), autoTranslate) });
   }
 
-  if (synced.length) {
+  if (!analyzed.length) {
+    res.json({ synced: [], total_months: await reanalyzeStored(autoTranslate) });
+    return;
+  }
+  const result = await updateStatements(async (current) => {
+    const synced = analyzed.map(({ filePath, hash, report }) =>
+      rememberReport(current, report, filePath, path.basename(filePath), hash),
+    );
+    const rules = await readRules();
     const version = await getFinalizeVersion();
-    for (const key of synced) {
-      await finalizeStatementByKey(data, key, rules, version);
-    }
-    await writeStatements(data);
-  } else {
-    const result = await reanalyzeAll(data, rules, autoTranslate);
-    data.statements = result.statements;
-    await writeStatements(data);
-  }
-
-  res.json({ synced, total_months: Object.keys(data.statements).length });
+    for (const key of synced) await finalizeStatementByKey(current, key, rules, version);
+    return { save: true, result: { synced, total_months: Object.keys(current.statements).length } };
+  });
+  res.json(result);
 });
 
 /** Re-apply refund/FX normalization to stored statements (no re-upload). */
 router.post("/statements/reprocess", async (_req, res) => {
-  const data = await readStatements();
-  const { updated } = await reprocessAllStatements(data);
-  if (updated > 0) {
-    await writeStatements(data);
-  }
-  res.json({ ok: true, updated, total_months: Object.keys(data.statements).length });
+  const result = await updateStatements(async (data) => {
+    const { updated } = await reprocessAllStatements(data);
+    return { save: updated > 0, result: { updated, total_months: Object.keys(data.statements).length } };
+  });
+  res.json({ ok: true, ...result });
 });
 
 /** Sync upload — kept for scripts / fallbacks. Prefer /upload/jobs for the app. */
@@ -665,19 +633,13 @@ router.post("/upload/jobs", upload.single("file"), async (req, res) => {
     return;
   }
   const autoTranslate = req.body?.auto_translate !== "false";
-  try {
-    const job = await createUploadJob({
-      buffer: req.file.buffer,
-      filename: req.file.originalname || "upload.xlsx",
-      statementType,
-      autoTranslate,
-    });
-    res.status(202).json(job);
-  } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    console.error("Create upload job failed:", message);
-    res.status(500).json({ error: message });
-  }
+  const job = await createUploadJob({
+    buffer: req.file.buffer,
+    filename: req.file.originalname || "upload.xlsx",
+    statementType,
+    autoTranslate,
+  });
+  res.status(202).json(job);
 });
 
 router.get("/upload/jobs/:jobId", async (req, res) => {
@@ -699,12 +661,13 @@ router.get("/review/progress", async (_req, res) => {
 });
 
 router.put("/review/progress", async (req, res) => {
-  await writeReviewProgress(req.body);
+  const progress = reviewProgressBody(req);
+  await withLock("review", () => writeReviewProgress(progress));
   res.json({ ok: true });
 });
 
 router.post("/review/progress/reset", async (_req, res) => {
-  await writeReviewProgress({ reviewed_transactions: [], reviewed_merchants: [] });
+  await withLock("review", () => writeReviewProgress({ reviewed_transactions: [], reviewed_merchants: [] }));
   res.json({ ok: true });
 });
 
@@ -713,7 +676,7 @@ router.get("/review/queue", async (req, res) => {
   const version = await getFinalizeVersion();
   const rules = await readRules();
   const progress = await readReviewProgress();
-  const reviewed = new Set(progress.reviewed_transactions.map(normalizeReviewKey));
+  const reviewed = new Set((progress.reviewed_transactions || []).map(normalizeReviewKey));
   const reviewedMerchants = new Set(progress.reviewed_merchants || []);
 
   const month = req.query.month as string | undefined;
@@ -739,7 +702,7 @@ router.get("/review/queue", async (req, res) => {
 });
 
 router.get("/review/suggest", async (req, res) => {
-  const hebrew = (req.query.hebrew as string | undefined)?.trim();
+  const hebrew = text(req.query.hebrew);
   if (!hebrew) {
     res.status(400).json({ error: "hebrew query required" });
     return;
@@ -763,7 +726,7 @@ router.post("/review/hints", async (req, res) => {
   const { transaction } = req.body as {
     transaction?: { merchant_he: string; date: string; charge_amount: number; category_he?: string | null; category_en?: string };
   };
-  if (!transaction?.merchant_he?.trim() || !transaction.date) {
+  if (!text(transaction?.merchant_he) || !text(transaction?.date) || !transaction) {
     res.status(400).json({ error: "transaction with merchant_he and date required" });
     return;
   }
@@ -779,7 +742,7 @@ router.get("/review/to-guess", async (req, res) => {
   const version = await getFinalizeVersion();
   const rules = await readRules();
   const progress = await readReviewProgress();
-  const reviewed = new Set(progress.reviewed_transactions.map(normalizeReviewKey));
+  const reviewed = new Set((progress.reviewed_transactions || []).map(normalizeReviewKey));
   const report = await getCombinedReportAsync(data, null, version);
   if (!report) {
     res.json({ categories: [], merchants: [] });
@@ -807,62 +770,51 @@ router.post("/review/suggestions", async (req, res) => {
 });
 
 router.post("/review/confirm", async (req, res) => {
-  const { hebrew, english, category, mark_all_merchant } = req.body as {
-    hebrew: string;
-    english: string;
-    category?: string;
-    keys?: string[];
-    mark_all_merchant?: boolean;
-  };
-
-  const rules = await readRules();
-  rules[hebrew] = {
-    english: (english || "").trim(),
-    category: category || null,
-  };
-  await writeRules(rules);
-
-  const statements = await readStatements();
-  const progress = await readReviewProgress();
-  const reviewed = new Set(progress.reviewed_transactions.map(normalizeReviewKey));
-  const reviewedMerchants = new Set(progress.reviewed_merchants || []);
-
-  if (mark_all_merchant) {
-    reviewedMerchants.add(hebrew);
-    for (const entry of Object.values(statements.statements)) {
-      for (const tx of entry.report.transactions) {
-        if (tx.merchant_he === hebrew) {
-          reviewed.add(reviewTransactionKey(tx));
-        }
-      }
-    }
-  } else if (req.body.keys) {
-    for (const k of req.body.keys as string[]) {
-      reviewed.add(normalizeReviewKey(k));
-    }
+  const { hebrew: rawHebrew, english, category, keys, mark_all_merchant } = req.body as Record<string, unknown>;
+  // Kept as sent: rules are looked up by the exact name on the card.
+  const hebrew = typeof rawHebrew === "string" ? rawHebrew : "";
+  if (!hebrew.trim()) {
+    res.status(400).json({ error: "hebrew required" });
+    return;
+  }
+  if (keys != null && !(Array.isArray(keys) && keys.every((k) => typeof k === "string"))) {
+    res.status(400).json({ error: "keys must be an array of strings" });
+    return;
   }
 
-  await writeReviewProgress({
-    reviewed_transactions: [...reviewed],
-    reviewed_merchants: [...reviewedMerchants],
+  await saveRule(hebrew, english, category);
+
+  const statements = await readStatements();
+  const reviewedCount = await withLock("review", async () => {
+    const progress = await readReviewProgress();
+    const reviewed = new Set((progress.reviewed_transactions || []).map(normalizeReviewKey));
+    const reviewedMerchants = new Set(progress.reviewed_merchants || []);
+
+    if (mark_all_merchant) {
+      reviewedMerchants.add(hebrew);
+      for (const entry of Object.values(statements.statements)) {
+        for (const tx of entry.report.transactions) {
+          if (tx.merchant_he === hebrew) {
+            reviewed.add(reviewTransactionKey(tx));
+          }
+        }
+      }
+    } else if (keys) {
+      for (const k of keys as string[]) {
+        reviewed.add(normalizeReviewKey(k));
+      }
+    }
+
+    await writeReviewProgress({
+      reviewed_transactions: [...reviewed],
+      reviewed_merchants: [...reviewedMerchants],
+    });
+    return reviewed.size + reviewedMerchants.size;
   });
-  res.json({
-    ok: true,
-    reviewed_count: reviewed.size + reviewedMerchants.size,
-  });
+  res.json({ ok: true, reviewed_count: reviewedCount });
 
   // Apply saved rules to statements in the background (no auto-translate).
-  void (async () => {
-    try {
-      const data = await readStatements();
-      const latestRules = await readRules();
-      const result = await reanalyzeAll(data, latestRules, false);
-      data.statements = result.statements;
-      await writeStatements(data);
-    } catch (err) {
-      console.error("Background reanalyze failed:", err);
-    }
-  })();
+  reanalyzeStored(false).catch((err) => console.error("Background reanalyze failed:", err));
 });
 
 export default router;

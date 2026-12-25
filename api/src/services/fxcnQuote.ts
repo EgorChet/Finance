@@ -1,4 +1,5 @@
 /** FXCN NAV from FinEx GraphQL (same data as finex-etf.ru/calc/nav). */
+import { fetchExternal } from "../utils/http.js";
 import { readFxcnPriceCache, writeFxcnPriceCache } from "../storage/index.js";
 import { percentChange } from "./investment.js";
 
@@ -68,7 +69,7 @@ export type FxcnQuote = {
 };
 
 async function fetchFromFinex(): Promise<number | null> {
-  const res = await fetch(FINEX_GRAPHQL, {
+  const res = await fetchExternal(FINEX_GRAPHQL, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -108,7 +109,7 @@ export function pickYearStartNav(points: NavPoint[], year: number): number | nul
 }
 
 async function finexQuery<T>(query: string, variables?: Record<string, unknown>): Promise<T | null> {
-  const res = await fetch(FINEX_GRAPHQL, {
+  const res = await fetchExternal(FINEX_GRAPHQL, {
     method: "POST",
     headers: { "Content-Type": "application/json", "User-Agent": USER_AGENT },
     body: JSON.stringify({ query, variables }),
@@ -163,11 +164,15 @@ async function loadHistoryInfo(now: number): Promise<HistoryInfo | null> {
 async function persistNav(navUsd: number, source: string): Promise<void> {
   const now = Date.now();
   memoryCache = { navUsd, fetchedAt: now, source };
-  await writeFxcnPriceCache({
-    updated_at: new Date(now).toISOString(),
-    nav_usd: navUsd,
-    source,
-  });
+  try {
+    await writeFxcnPriceCache({
+      updated_at: new Date(now).toISOString(),
+      nav_usd: navUsd,
+      source,
+    });
+  } catch (e) {
+    console.warn("FXCN NAV: could not save the cache", e);
+  }
 }
 
 async function refreshNav(): Promise<number | null> {
@@ -175,7 +180,7 @@ async function refreshNav(): Promise<number | null> {
 
   inflight = (async () => {
     try {
-      const nav = await fetchFromFinex();
+      const nav = await fetchFromFinex().catch(() => null); // unreachable: the last known NAV is used
       if (nav != null) {
         await persistNav(nav, "finex");
         return nav;
@@ -223,11 +228,7 @@ export async function getFxcnQuote(options?: { force?: boolean }): Promise<FxcnQ
   const force = options?.force ?? false;
   const now = Date.now();
 
-  if (force) {
-    memoryCache = null;
-  }
-
-  let cached = force ? null : await loadCachedNav();
+  let cached = await loadCachedNav();
 
   if (force || !cached || now - cached.fetchedAt > CACHE_MS) {
     const fresh = await refreshNav();

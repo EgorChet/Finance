@@ -10,6 +10,7 @@ import {
   writePayslips,
 } from "../../storage/index.js";
 import { extractPdfPages } from "./pdfText.js";
+import { withLock } from "../../utils/locks.js";
 
 export interface ImportResult {
   imported: { id: string; page: number; gross: number; net: number }[];
@@ -41,20 +42,22 @@ export async function importPayslipPages(pages: PdfTextItem[][], pdf: Buffer): P
   });
   if (!accepted.length) return result;
 
-  await savePayslipPdf(key, pdf);
-  const data = await readPayslips();
-  const replaced = new Set<string>();
-  for (const p of accepted) {
-    const old = data.payslips[p.id];
-    if (old?.pdfPath && old.pdfPath !== key) replaced.add(old.pdfPath);
-    data.payslips[p.id] = p;
-    result.imported.push({ id: p.id, page: p.pdfPage ?? 1, gross: p.totals.gross, net: p.totals.net });
-  }
-  await writePayslips(data);
-  // A file that no payslip points to any more is dropped.
-  const stillUsed = new Set(Object.values(data.payslips).map((p) => p.pdfPath));
-  for (const old of replaced) if (!stillUsed.has(old)) await deletePayslipPdf(old);
-  return result;
+  return withLock("payslips", async () => {
+    await savePayslipPdf(key, pdf);
+    const data = await readPayslips();
+    const replaced = new Set<string>();
+    for (const p of accepted) {
+      const old = data.payslips[p.id];
+      if (old?.pdfPath && old.pdfPath !== key) replaced.add(old.pdfPath);
+      data.payslips[p.id] = p;
+      result.imported.push({ id: p.id, page: p.pdfPage ?? 1, gross: p.totals.gross, net: p.totals.net });
+    }
+    await writePayslips(data);
+    // A file that no payslip points to any more is dropped.
+    const stillUsed = new Set(Object.values(data.payslips).map((p) => p.pdfPath));
+    for (const old of replaced) if (!stillUsed.has(old)) await deletePayslipPdf(old);
+    return result;
+  });
 }
 
 export async function importPayslipPdf(pdf: Buffer): Promise<ImportResult> {
@@ -69,12 +72,14 @@ export async function getPayslipPdf(id: string): Promise<{ bytes: Buffer; page: 
   return bytes ? { bytes, page: p.pdfPage ?? 1 } : null;
 }
 
-export async function removePayslip(id: string): Promise<boolean> {
-  const data = await readPayslips();
-  const p = data.payslips[id];
-  if (!p) return false;
-  delete data.payslips[id];
-  await writePayslips(data);
-  if (p.pdfPath && !Object.values(data.payslips).some((x) => x.pdfPath === p.pdfPath)) await deletePayslipPdf(p.pdfPath);
-  return true;
+export function removePayslip(id: string): Promise<boolean> {
+  return withLock("payslips", async () => {
+    const data = await readPayslips();
+    const p = data.payslips[id];
+    if (!p) return false;
+    delete data.payslips[id];
+    await writePayslips(data);
+    if (p.pdfPath && !Object.values(data.payslips).some((x) => x.pdfPath === p.pdfPath)) await deletePayslipPdf(p.pdfPath);
+    return true;
+  });
 }

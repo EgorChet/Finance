@@ -1,8 +1,6 @@
-import { createHmac, timingSafeEqual } from "crypto";
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "crypto";
 import type { Request, Response, NextFunction } from "express";
 import { passwordForUser, parseUserId, type HouseholdUserId } from "./users.js";
-
-const SECRET = process.env.AUTH_SECRET || "finance-dev-secret-change-me";
 
 function loadLegacyPasswords(): string[] {
   const list = process.env.AUTH_PASSWORDS?.split(",").map((p) => p.trim()).filter(Boolean);
@@ -12,6 +10,27 @@ function loadLegacyPasswords(): string[] {
 }
 
 const LEGACY_PASSWORDS = loadLegacyPasswords();
+
+/**
+ * The key that signs login tokens. Without AUTH_SECRET it is made from the configured passwords: this
+ * repository is public, so a fixed fallback would let anyone sign a token. scrypt keeps it slow to guess
+ * a password from a token.
+ */
+function loadSigningSecret(): string | Buffer {
+  if (process.env.AUTH_SECRET) return process.env.AUTH_SECRET;
+  const passwords = [
+    process.env.AUTH_PASSWORD,
+    process.env.AUTH_PASSWORDS,
+    process.env.AUTH_USER_EGOR,
+    process.env.AUTH_USER_JULIA,
+    process.env.AUTH_PASSWORD_JULIA,
+  ].map((p) => p?.trim() ?? "");
+  if (!passwords.some(Boolean)) return randomBytes(32); // login is off: tokens are not checked
+  console.warn("AUTH_SECRET is not set: signing logins with a key made from the passwords. Set AUTH_SECRET.");
+  return scryptSync(JSON.stringify(passwords), "finance-auth-token-v1", 32);
+}
+
+const SECRET = loadSigningSecret();
 
 export function authEnabled(): boolean {
   if (LEGACY_PASSWORDS.length) return true;
@@ -117,8 +136,8 @@ export function userCanEditBudget(userId: HouseholdUserId): boolean {
   return userId === "egor";
 }
 
-/** Writes that change the budget. Paths are relative to the /api mount. */
-const BUDGET_WRITE_PATHS = [/^\/living-budget(\/.*)?$/, /^\/fixed-charges\/?$/, /^\/regular-charges\/?$/];
+/** Writes that change the budget. Paths are relative to the /api mount; routes ignore case, so this does too. */
+const BUDGET_WRITE_PATHS = [/^\/living-budget(\/.*)?$/i, /^\/fixed-charges\/?$/i, /^\/regular-charges\/?$/i];
 
 function isBudgetWrite(path: string): boolean {
   return BUDGET_WRITE_PATHS.some((re) => re.test(path));

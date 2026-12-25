@@ -71,12 +71,8 @@ export function normalizeRegularChargeOverrides(input: unknown): RegularChargeOv
 }
 
 export async function loadRegularChargeOverrides(): Promise<RegularChargeOverrides> {
-  try {
-    const raw = (await readRegularCharges()) as { overrides?: unknown } | null;
-    return normalizeRegularChargeOverrides(raw?.overrides);
-  } catch {
-    return {};
-  }
+  const raw = (await readRegularCharges()) as { overrides?: unknown } | null;
+  return normalizeRegularChargeOverrides(raw?.overrides);
 }
 
 export async function saveRegularChargeOverrides(input: unknown): Promise<RegularChargeOverrides> {

@@ -8,6 +8,7 @@ import {
   type StatementUploadResult,
 } from "./statementUpload.js";
 import { readUploadJobs, writeUploadJobs } from "../storage/index.js";
+import { withLock } from "../utils/locks.js";
 
 export type { UploadJobPublic, UploadJobStatus };
 
@@ -40,14 +41,16 @@ function publicView(job: UploadJobRecord): UploadJobPublic {
 
 async function persistJob(job: UploadJobRecord): Promise<void> {
   try {
-    const data = await readUploadJobs();
-    data.jobs[job.jobId] = publicView(job);
-    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-    for (const [id, entry] of Object.entries(data.jobs)) {
-      const terminal = entry.status === "done" || entry.status === "error";
-      if (terminal && Date.parse(entry.updated_at) < cutoff) delete data.jobs[id];
-    }
-    await writeUploadJobs(data);
+    await withLock("upload_jobs", async () => {
+      const data = await readUploadJobs();
+      data.jobs[job.jobId] = publicView(job);
+      const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+      for (const [id, entry] of Object.entries(data.jobs)) {
+        const terminal = entry.status === "done" || entry.status === "error";
+        if (terminal && Date.parse(entry.updated_at) < cutoff) delete data.jobs[id];
+      }
+      await writeUploadJobs(data);
+    });
   } catch (err) {
     console.error("Failed to persist upload job:", err);
   }
@@ -164,14 +167,16 @@ export async function getUploadJob(jobId: string): Promise<UploadJobPublic | nul
   const live = jobs.get(jobId);
   if (live) return publicView(live);
 
-  const data = await readUploadJobs();
-  const stored = data.jobs[jobId];
-  if (!stored) return null;
+  return withLock("upload_jobs", async () => {
+    const data = await readUploadJobs();
+    const stored = data.jobs[jobId];
+    if (!stored) return null;
 
-  const view = markInterrupted(stored);
-  if (view.status === "error" && stored.status !== "error") {
-    data.jobs[jobId] = view;
-    await writeUploadJobs(data);
-  }
-  return view;
+    const view = markInterrupted(stored);
+    if (view.status === "error" && stored.status !== "error") {
+      data.jobs[jobId] = view;
+      await writeUploadJobs(data);
+    }
+    return view;
+  });
 }

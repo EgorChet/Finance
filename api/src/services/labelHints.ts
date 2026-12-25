@@ -11,6 +11,7 @@ import { CATEGORY_PICKLIST } from "../../../core/categories.js";
 import { readLabelSuggestions, writeLabelSuggestions } from "../storage/index.js";
 import type { ReviewQueueItem, Transaction } from "../types.js";
 import { translateMerchant } from "./analyzerClient.js";
+import { withLock } from "../utils/locks.js";
 
 export interface LabelSuggestion {
   english_name: string;
@@ -35,6 +36,7 @@ export interface LabelHints {
 const HEBREW_RE = /[֐-׿]/;
 const CONFIDENCE = new Set(["low", "medium", "high"]);
 const translationCache = new Map<string, string>();
+const TRANSLATION_CACHE_MAX = 5000; // the demo is open to anyone: never grow without end
 
 function displayName(tx: Transaction): string {
   const en = tx.merchant_en?.trim();
@@ -48,6 +50,7 @@ async function translate(hebrew: string): Promise<string> {
   if (cached != null) return cached;
   try {
     const english = await translateMerchant(hebrew);
+    if (translationCache.size >= TRANSLATION_CACHE_MAX) translationCache.clear();
     translationCache.set(hebrew, english);
     return english;
   } catch {
@@ -89,7 +92,7 @@ export async function buildLabelHints(
   options: { suggestions?: Record<string, LabelSuggestion> } = {},
 ): Promise<LabelHints> {
   const hebrew = target.merchant_he.trim();
-  const suggestions = options.suggestions ?? (await loadLabelSuggestions());
+  const suggestions = options.suggestions ?? (await loadLabelSuggestions().catch(() => ({}) as Record<string, LabelSuggestion>));
   const ai = suggestions[hebrew] ?? null;
   return {
     translation: await translate(hebrew),
@@ -126,35 +129,37 @@ export async function buildGuessQueue(allTransactions: Transaction[], queue: Rev
 }
 
 /** Validate and store Totoshka's guesses. Returns how many were saved and why others were skipped. */
-export async function saveLabelSuggestions(input: unknown): Promise<{ saved: number; skipped: { merchant_he?: string; reason: string }[] }> {
-  const items = Array.isArray(input) ? input : [];
-  const current = await loadLabelSuggestions();
-  const skipped: { merchant_he?: string; reason: string }[] = [];
-  let saved = 0;
-  const now = new Date().toISOString();
-  for (const raw of items.slice(0, 200)) {
-    const r = (raw ?? {}) as Record<string, unknown>;
-    const hebrew = typeof r.merchant_he === "string" ? r.merchant_he.trim() : "";
-    const english = typeof r.english_name === "string" ? r.english_name.trim() : "";
-    const category = typeof r.category === "string" ? r.category.trim() : "";
-    const confidence = typeof r.confidence === "string" && CONFIDENCE.has(r.confidence) ? r.confidence : "medium";
-    const reason = typeof r.reason === "string" ? r.reason.trim().slice(0, 300) : "";
-    if (!hebrew) { skipped.push({ reason: "merchant_he missing" }); continue; }
-    if (!english || english.length > 80) { skipped.push({ merchant_he: hebrew, reason: "english_name missing or too long" }); continue; }
-    if (!(CATEGORY_PICKLIST as readonly string[]).includes(category)) {
-      skipped.push({ merchant_he: hebrew, reason: `category must be one of the listed categories, got "${category}"` });
-      continue;
+export function saveLabelSuggestions(input: unknown): Promise<{ saved: number; skipped: { merchant_he?: string; reason: string }[] }> {
+  return withLock("label_suggestions", async () => {
+    const items = Array.isArray(input) ? input : [];
+    const current = await loadLabelSuggestions();
+    const skipped: { merchant_he?: string; reason: string }[] = [];
+    let saved = 0;
+    const now = new Date().toISOString();
+    for (const raw of items.slice(0, 200)) {
+      const r = (raw ?? {}) as Record<string, unknown>;
+      const hebrew = typeof r.merchant_he === "string" ? r.merchant_he.trim() : "";
+      const english = typeof r.english_name === "string" ? r.english_name.trim() : "";
+      const category = typeof r.category === "string" ? r.category.trim() : "";
+      const confidence = typeof r.confidence === "string" && CONFIDENCE.has(r.confidence) ? r.confidence : "medium";
+      const reason = typeof r.reason === "string" ? r.reason.trim().slice(0, 300) : "";
+      if (!hebrew) { skipped.push({ reason: "merchant_he missing" }); continue; }
+      if (!english || english.length > 80) { skipped.push({ merchant_he: hebrew, reason: "english_name missing or too long" }); continue; }
+      if (!(CATEGORY_PICKLIST as readonly string[]).includes(category)) {
+        skipped.push({ merchant_he: hebrew, reason: `category must be one of the listed categories, got "${category}"` });
+        continue;
+      }
+      current[hebrew] = {
+        english_name: english,
+        category,
+        confidence: confidence as LabelSuggestion["confidence"],
+        reason,
+        source: "totoshka",
+        at: now,
+      };
+      saved += 1;
     }
-    current[hebrew] = {
-      english_name: english,
-      category,
-      confidence: confidence as LabelSuggestion["confidence"],
-      reason,
-      source: "totoshka",
-      at: now,
-    };
-    saved += 1;
-  }
-  if (saved) await writeLabelSuggestions({ suggestions: current, updated_at: now });
-  return { saved, skipped };
+    if (saved) await writeLabelSuggestions({ suggestions: current, updated_at: now });
+    return { saved, skipped };
+  });
 }

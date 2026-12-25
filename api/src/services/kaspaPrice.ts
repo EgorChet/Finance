@@ -1,4 +1,5 @@
 /** Kaspa spot price in USDT. MEXC KASUSDT primary; CoinPaprika fallback; stale cache on errors. */
+import { fetchExternal } from "../utils/http.js";
 import { readKaspaPriceCache, writeKaspaPriceCache } from "../storage/index.js";
 import { percentChange } from "./investment.js";
 
@@ -54,7 +55,7 @@ function roundPrice(value: number): number {
 
 async function fetchFromMexc(): Promise<number | null> {
   const symbol = mexcSymbol();
-  const res = await fetch(`${MEXC_API}?symbol=${encodeURIComponent(symbol)}`, {
+  const res = await fetchExternal(`${MEXC_API}?symbol=${encodeURIComponent(symbol)}`, {
     headers: { "User-Agent": USER_AGENT },
   });
   if (!res.ok) return null;
@@ -70,7 +71,7 @@ async function fetchFromMexc(): Promise<number | null> {
 export async function fetchYearOpen(year: number): Promise<number | null> {
   const start = Date.UTC(year, 0, 1);
   const url = `${MEXC_KLINES}?symbol=${encodeURIComponent(mexcSymbol())}&interval=1d&startTime=${start}&endTime=${start + DAY_MS}&limit=1`;
-  const res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
+  const res = await fetchExternal(url, { headers: { "User-Agent": USER_AGENT } });
   if (!res.ok) return null;
   const rows = (await res.json()) as unknown;
   if (!Array.isArray(rows) || !Array.isArray(rows[0])) return null;
@@ -106,7 +107,7 @@ async function loadYearOpen(now: number): Promise<number | null> {
 }
 
 async function fetchFromCoinPaprika(): Promise<number | null> {
-  const res = await fetch(COINPAPRIKA_URL, { headers: { "User-Agent": USER_AGENT } });
+  const res = await fetchExternal(COINPAPRIKA_URL, { headers: { "User-Agent": USER_AGENT } });
   if (!res.ok) return null;
   const data = (await res.json()) as { quotes?: { USD?: { price?: number } } };
   const price = data.quotes?.USD?.price;
@@ -116,11 +117,15 @@ async function fetchFromCoinPaprika(): Promise<number | null> {
 async function persistPrice(price: number, source: string): Promise<void> {
   const now = Date.now();
   memoryCache = { priceUsdt: price, fetchedAt: now, source };
-  await writeKaspaPriceCache({
-    updated_at: new Date(now).toISOString(),
-    price_usdt: price,
-    source,
-  });
+  try {
+    await writeKaspaPriceCache({
+      updated_at: new Date(now).toISOString(),
+      price_usdt: price,
+      source,
+    });
+  } catch (e) {
+    console.warn("Kaspa price: could not save the cache", e);
+  }
 }
 
 async function refreshPrice(): Promise<number | null> {
@@ -128,13 +133,14 @@ async function refreshPrice(): Promise<number | null> {
 
   inflight = (async () => {
     try {
-      let price = await fetchFromMexc();
+      // A source that cannot be reached is like one with no answer: try the next, then the last known price.
+      let price = await fetchFromMexc().catch(() => null);
       if (price != null) {
         await persistPrice(price, "mexc");
         return price;
       }
 
-      price = await fetchFromCoinPaprika();
+      price = await fetchFromCoinPaprika().catch(() => null);
       if (price != null) {
         await persistPrice(price, "coinpaprika");
         return price;
@@ -191,11 +197,7 @@ export async function getKaspaQuote(options?: { force?: boolean }): Promise<Kasp
   const force = options?.force ?? false;
   const now = Date.now();
 
-  if (force) {
-    memoryCache = null;
-  }
-
-  let cached = force ? null : await loadCachedPrice();
+  let cached = await loadCachedPrice();
 
   if (force || cacheNeedsRefresh(cached, now)) {
     const fresh = await refreshPrice();
@@ -257,7 +259,7 @@ async function mexcHistory(range: KaspaHistoryRange): Promise<[number, number][]
   const interval = range === "all" ? "1W" : "1d";
   const limit = range === "month" ? 31 : range === "year" ? 366 : 1000;
   const url = `${MEXC_KLINES}?symbol=${encodeURIComponent(mexcSymbol())}&interval=${interval}&limit=${limit}`;
-  const res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
+  const res = await fetchExternal(url, { headers: { "User-Agent": USER_AGENT } });
   if (!res.ok) throw new Error(`MEXC ${res.status}`);
   return parseKlines(await res.json());
 }
@@ -265,7 +267,7 @@ async function mexcHistory(range: KaspaHistoryRange): Promise<[number, number][]
 /** The free CoinGecko API serves at most the last 365 days, so "all" falls back to a year. */
 async function coingeckoHistory(range: KaspaHistoryRange): Promise<[number, number][]> {
   const days = range === "month" ? 31 : 365;
-  const res = await fetch(`${COINGECKO_CHART}?vs_currency=usd&days=${days}`, { headers: { "User-Agent": USER_AGENT } });
+  const res = await fetchExternal(`${COINGECKO_CHART}?vs_currency=usd&days=${days}`, { headers: { "User-Agent": USER_AGENT } });
   if (!res.ok) throw new Error(`CoinGecko ${res.status}`);
   return parseCoingeckoChart(await res.json());
 }

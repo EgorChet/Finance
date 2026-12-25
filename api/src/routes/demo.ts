@@ -1,5 +1,6 @@
 import { buildLabelHints } from "../services/labelHints.js";
-import { Router } from "express";
+import { asyncRouter } from "../middleware/asyncRouter.js";
+import { countParam, text } from "../utils/requestInput.js";
 import {
   DEMO_AS_OF,
   demoExclusions,
@@ -20,7 +21,7 @@ import { computeSpendingSummary } from "../../../core/summary.js";
 import { parseReferenceDate } from "../../../core/utils/appDate.js";
 import type { MonthItem as CoreMonthItem, SpendingReport as CoreSpendingReport } from "../../../core/types.js";
 
-const router = Router();
+const router = asyncRouter();
 
 function demoHomeBundle(paceMonths = 4) {
   const budget = demoLivingBudget();
@@ -63,7 +64,7 @@ router.get("/months", (_req, res) => {
 
 router.get("/home-data", (req, res) => {
   const budget = demoLivingBudget();
-  const paceMonths = Math.max(1, Number(req.query.pace_months ?? 7));
+  const paceMonths = countParam(req.query.pace_months, 7);
   const catalog = demoMonthCatalog().sort((a, b) => b.key.localeCompare(a.key));
   const paceKeys = catalog.slice(0, paceMonths).map((m) => m.key);
   const scopedReports = Object.fromEntries(
@@ -131,30 +132,28 @@ router.get("/kaspa/history", async (req, res) => {
   }
 });
 
-router.get("/kaspa", async (req, res) => {
+// No forced refresh here: the demo is open to anyone, and the price services would block the server.
+router.get("/kaspa", async (_req, res) => {
   try {
-    const force = req.query.refresh === "1" || req.query.force === "1";
-    res.json(await getDemoKaspaQuote({ force }));
+    res.json(await getDemoKaspaQuote());
   } catch (e) {
     const message = e instanceof Error ? e.message : "Kaspa price unavailable";
     res.status(502).json({ error: message });
   }
 });
 
-router.get("/fxcn", async (req, res) => {
+router.get("/fxcn", async (_req, res) => {
   try {
-    const force = req.query.refresh === "1" || req.query.force === "1";
-    res.json(await getDemoFxcnQuote({ force }));
+    res.json(await getDemoFxcnQuote());
   } catch (e) {
     const message = e instanceof Error ? e.message : "FXCN NAV unavailable";
     res.status(502).json({ error: message });
   }
 });
 
-router.get("/market-snapshot", async (req, res) => {
+router.get("/market-snapshot", async (_req, res) => {
   try {
-    const force = req.query.refresh === "1" || req.query.force === "1";
-    res.json(await getMarketSnapshot({ force }));
+    res.json(await getMarketSnapshot());
   } catch (e) {
     const message = e instanceof Error ? e.message : "Market snapshot unavailable";
     res.status(502).json({ error: message });
@@ -213,7 +212,7 @@ router.put("/rules", (_req, res) => {
 /** Demo: same hints from the sample statements, with no Totoshka guesses. */
 router.post("/review/hints", async (req, res) => {
   const tx = (req.body as { transaction?: { merchant_he: string; date: string; charge_amount: number; category_en?: string } }).transaction;
-  if (!tx?.merchant_he) {
+  if (!tx || !text(tx.merchant_he) || !text(tx.date) || tx.merchant_he.length > 200) {
     res.status(400).json({ error: "transaction required" });
     return;
   }

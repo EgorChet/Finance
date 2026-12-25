@@ -1,4 +1,5 @@
 /** BTC, KAS, S&P 500, ProShares Short Dow30 (DOG) and USD→ILS/RUB for the side menu market panel. */
+import { fetchExternal } from "../utils/http.js";
 const MEXC_24H = "https://api.mexc.com/api/v3/ticker/24hr";
 const YAHOO_CHART = "https://query1.finance.yahoo.com/v8/finance/chart";
 const FRANKFURTER = "https://api.frankfurter.dev/v2/rates?base=USD&quotes=ILS,RUB";
@@ -28,7 +29,7 @@ let memoryCache: MemoryCache | null = null;
 let inflight: Promise<MarketSnapshot> | null = null;
 
 async function fetchMexc(symbol: string): Promise<Quote | null> {
-  const res = await fetch(`${MEXC_24H}?symbol=${symbol}`, { headers: { "User-Agent": USER_AGENT } });
+  const res = await fetchExternal(`${MEXC_24H}?symbol=${symbol}`, { headers: { "User-Agent": USER_AGENT } });
   if (!res.ok) return null;
   const data = (await res.json()) as { lastPrice?: string; openPrice?: string };
   const price = Number(data.lastPrice);
@@ -38,7 +39,7 @@ async function fetchMexc(symbol: string): Promise<Quote | null> {
 }
 
 async function fetchYahoo(symbol: string): Promise<Quote | null> {
-  const res = await fetch(`${YAHOO_CHART}/${encodeURIComponent(symbol)}?interval=1d&range=1d`, {
+  const res = await fetchExternal(`${YAHOO_CHART}/${encodeURIComponent(symbol)}?interval=1d&range=1d`, {
     headers: { "User-Agent": USER_AGENT },
   });
   if (!res.ok) return null;
@@ -55,7 +56,7 @@ async function fetchYahoo(symbol: string): Promise<Quote | null> {
 const orNull = <T,>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
 
 async function fetchUsdFx(): Promise<{ usd_ils: number; usd_rub: number } | null> {
-  const res = await fetch(FRANKFURTER, { headers: { "User-Agent": USER_AGENT } });
+  const res = await fetchExternal(FRANKFURTER, { headers: { "User-Agent": USER_AGENT } });
   if (!res.ok) return null;
   // The v2 endpoint answers with a list of {quote, rate}; the older shape was {rates: {ILS, RUB}}.
   const data = (await res.json()) as unknown;

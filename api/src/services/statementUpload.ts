@@ -1,5 +1,5 @@
 import path from "path";
-import { analyzeFileBuffer, isAnalyzerConnectivityError } from "./analyzerClient.js";
+import { ANALYZER_WAKING_MESSAGE, analyzeFileBuffer, isAnalyzerConnectivityError } from "./analyzerClient.js";
 import {
   finalizeStatementByKey,
   findStatementByHash,
@@ -9,7 +9,10 @@ import {
   removeStatementByKeyIfHash,
 } from "./reportService.js";
 import { getFinalizeVersion } from "./finalizeVersion.js";
-import { fileHash, readRules, readStatements, saveUploadedXlsx, writeStatements } from "../storage/index.js";
+import { fileHash, readRules, saveUploadedXlsx, updateStatements } from "../storage/index.js";
+
+/** Far above any real export (well under 1 MB): only stops a huge file from filling the memory. */
+export const MAX_STATEMENT_BYTES = 25 * 1024 * 1024;
 
 export type StatementType = "partial" | "final";
 
@@ -43,40 +46,41 @@ export async function ingestStatementBuffer(
   const provisional = statementType === "partial";
   const filename = sanitizeUploadFilename(originalName || "upload.xlsx");
   const hash = fileHash(buffer);
-  const data = await readStatements();
 
   if (!provisional) {
-    const existing = findStatementByHash(data, hash);
-    if (existing && existing.entry.provisional !== true) {
-      return { skipped: true, reason: "unchanged" };
-    }
-    if (existing && existing.entry.provisional === true) {
+    const known = await updateStatements<StatementUploadResult | null>(async (data) => {
+      const existing = findStatementByHash(data, hash);
+      if (!existing) return { save: false, result: null };
+      if (existing.entry.provisional !== true) {
+        return { save: false, result: { skipped: true, reason: "unchanged" } };
+      }
       promoteStatementToFinal(existing.entry);
-      const rules = await readRules();
-      const version = await getFinalizeVersion();
-      await finalizeStatementByKey(data, existing.key, rules, version);
-      await writeStatements(data);
+      await finalizeStatementByKey(data, existing.key, await readRules(), await getFinalizeVersion());
       return {
-        key: existing.key,
-        provisional: false,
-        upgraded: true,
-        report: data.statements[existing.key]!.report,
+        save: true,
+        result: {
+          key: existing.key,
+          provisional: false,
+          upgraded: true,
+          report: data.statements[existing.key]!.report,
+        },
       };
-    }
+    });
+    if (known) return known;
   }
 
-  const rules = await readRules();
+  // The analyzer can take minutes: it runs before the statements are read for the change.
   const report = await analyzeFileBuffer(buffer, filename, autoTranslate);
   const storedReport = provisional ? await normalizeProvisionalChargesAsync(report) : report;
   const savedPath = await saveUploadedXlsx(filename, buffer);
-  const key = rememberReport(data, storedReport, savedPath, filename, hash, provisional);
-  if (key !== "unknown") {
-    removeStatementByKeyIfHash(data, "unknown", hash);
-  }
-  const version = await getFinalizeVersion();
-  await finalizeStatementByKey(data, key, rules, version);
-  await writeStatements(data);
-  return { key, provisional, report: data.statements[key]!.report };
+  return updateStatements(async (data) => {
+    const key = rememberReport(data, storedReport, savedPath, filename, hash, provisional);
+    if (key !== "unknown") {
+      removeStatementByKeyIfHash(data, "unknown", hash);
+    }
+    await finalizeStatementByKey(data, key, await readRules(), await getFinalizeVersion());
+    return { save: true, result: { key, provisional, report: data.statements[key]!.report } };
+  });
 }
 
 export function uploadErrorResponse(error: unknown): { status: number; error: string } {
@@ -86,7 +90,7 @@ export function uploadErrorResponse(error: unknown): { status: number; error: st
     status: waking ? 503 : 500,
     error:
       waking && !message.startsWith("Analyzer error")
-        ? "Analyzer is waking up (Render free tier). Wait ~30 seconds and try again."
+        ? ANALYZER_WAKING_MESSAGE
         : message,
   };
 }
