@@ -406,9 +406,6 @@ body {
 }
 
 /* Money should line up and never jitter while it updates. */
-.metric-value,
-.metric-budget-daily-value,
-.list-row__amount,
 [class*="amount"],
 [class*="-value"],
 [class*="-total"] {
@@ -423,12 +420,6 @@ body {
   margin: 0.25rem 0 0.9rem;
 }
 
-.page-lead {
-  color: var(--text-muted);
-  font-size: 0.95rem;
-  line-height: 1.45;
-}
-
 a {
   color: var(--accent);
   text-decoration: none;
@@ -437,10 +428,7 @@ a {
 /* ---------- Surfaces ---------- */
 
 .home-card,
-.metric-card,
-.pace-card,
-.manual-section,
-.pace-panel {
+.manual-section {
   background: var(--surface);
   border: 0;
   border-radius: var(--radius-card);
@@ -457,109 +445,7 @@ section + .home-card {
   margin-top: 0.85rem;
 }
 
-.home-card-title,
-.manual-section-title {
-  font-family: var(--font-display);
-  font-size: 1.05rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.home-card-meta {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--text-muted);
-  background: var(--surface-alt);
-  padding: 0.25rem 0.6rem;
-  border-radius: var(--radius-pill);
-}
-
-/* Cards nested in a card become soft tiles instead of boxes-in-boxes. */
-.home-card .metric-card,
-.pace-card .pace-panel {
-  background: var(--surface-alt);
-  box-shadow: none;
-  border-radius: var(--radius-inner);
-}
-
-.metric-card {
-  padding: 0.95rem 1rem;
-}
-
-.metric-label {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--text-muted);
-  letter-spacing: 0.01em;
-}
-
-.metric-value {
-  font-family: var(--font-display);
-  font-size: 1.35rem;
-  font-weight: 750;
-  letter-spacing: -0.02em;
-  margin-top: 0.2rem;
-}
-
-.metric-sub {
-  color: var(--text-muted);
-  font-size: 0.78rem;
-}
-
 /* ---------- Hero: money left ---------- */
-
-.metric-card-budget,
-.home-card .metric-card-budget {
-  border: 0;
-  border-radius: var(--radius-card);
-  padding: 1.15rem 1.15rem 1.1rem;
-  background: var(--hero-neutral);
-  position: relative;
-  overflow: hidden;
-}
-
-.metric-card-budget--ok {
-  background: var(--hero-good) !important;
-}
-
-.metric-card-budget--low {
-  background: var(--hero-warn) !important;
-}
-
-.metric-card-budget--over {
-  background: var(--hero-bad) !important;
-}
-
-.metric-card-budget .metric-label {
-  text-transform: none;
-  font-size: 0.85rem;
-}
-
-.metric-card-budget .metric-value {
-  font-size: 2.35rem;
-  line-height: 1.05;
-  letter-spacing: -0.035em;
-  margin-top: 0.3rem;
-}
-
-.metric-card-budget--ok .metric-value {
-  color: var(--success);
-}
-
-.metric-card-budget--low .metric-value {
-  color: var(--warning);
-}
-
-.metric-card-budget--over .metric-value {
-  color: var(--danger);
-}
-
-.metric-budget-daily-value {
-  font-family: var(--font-display);
-  font-size: 1.2rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
 
 /* ---------- Controls ---------- */
 
@@ -653,15 +539,6 @@ textarea:focus {
 
 /* ---------- Lists ---------- */
 
-.list-row {
-  border-radius: var(--radius-inner);
-}
-
-.list-row__amount {
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}
-
 /* ---------- Header & navigation ---------- */
 
 .app-header {
@@ -678,11 +555,6 @@ textarea:focus {
 
 .app-tab--active .app-tab-icon {
   transform: translateY(-1px);
-}
-
-.readonly-badge {
-  border: 0;
-  background: var(--surface);
 }
 
 /* ---------- Motion ---------- */
@@ -727,29 +599,6 @@ body {
   filter: brightness(1.06);
 }
 
-/* Hero card: soft light bloom in the corner for depth. */
-.metric-card-budget::after {
-  content: "";
-  position: absolute;
-  inset: -40% -30% auto auto;
-  width: 70%;
-  aspect-ratio: 1;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.09), transparent 65%);
-  pointer-events: none;
-}
-
-.metric-card-budget > * {
-  position: relative;
-  z-index: 1;
-}
-
-/* Text states in the hero (e.g. budget not set) stay readable, not billboard-size. */
-.metric-card-budget .metric-value-sm {
-  font-size: 1.15rem;
-  letter-spacing: -0.01em;
-  line-height: 1.3;
-}
-
 /* Active tab: accent colour plus a soft pill behind icon + label. */
 .app-tab {
   position: relative;
@@ -773,47 +622,12 @@ body {
   position: relative;
 }
 
-.home-card-meta {
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface-alt));
-  color: color-mix(in srgb, var(--accent) 70%, var(--text));
-}
-
 /* Card surfaces pick up a hint of the glow. */
 .home-card,
-.pace-card,
 .manual-section {
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
-}
-
-/* Hero layout: balance on its own line, per-day figure as a pill below it. */
-.metric-card-budget .metric-budget-top {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0.65rem;
-}
-
-.metric-card-budget .metric-budget-daily {
-  align-self: flex-start;
-  text-align: left;
-  display: inline-flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 0.15rem 0.45rem;
-  padding: 0.35rem 0.75rem;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--text) 9%, transparent);
-}
-
-.metric-card-budget .metric-budget-daily-value {
-  font-size: 0.98rem;
-}
-
-.metric-card-budget .metric-budget-daily > :not(.metric-budget-daily-value) {
-  font-size: 0.8rem;
-  color: var(--text-muted);
-  margin: 0;
 }
 
 /* ---------- Transactions: clean rows, actions in a bottom sheet ---------- */
@@ -1237,7 +1051,6 @@ body {
 
 .confirm-dialog,
 .everyday-breakdown-dialog,
-.category-compare-dialog,
 .process-error-card {
   background: var(--surface);
   border: 0;
@@ -1277,7 +1090,6 @@ body {
 
   .confirm-dialog,
   .everyday-breakdown-dialog,
-  .category-compare-dialog,
   .process-error-card {
     width: 100% !important;
     max-width: none !important;
@@ -1292,7 +1104,6 @@ body {
   /* Grabber handle, like native iOS sheets. */
   .confirm-dialog::before,
   .everyday-breakdown-dialog::before,
-  .category-compare-dialog::before,
   .process-error-card::before {
     content: "";
     display: block;
@@ -1319,7 +1130,6 @@ body {
   @media (prefers-reduced-motion: no-preference) {
     .confirm-dialog,
     .everyday-breakdown-dialog,
-    .category-compare-dialog,
     .process-error-card {
       animation: sheet-up 0.28s cubic-bezier(0.2, 0.9, 0.3, 1) both;
     }
@@ -1356,23 +1166,6 @@ body {
   margin: 0 0 0.85rem;
 }
 
-.manual-section-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 0.85rem;
-}
-
-.manual-section-header > div:first-child {
-  min-width: 0;
-  flex: 1;
-}
-
-.manual-section-title {
-  margin: 0 0 0.25rem;
-}
-
 .manual-section-lead {
   margin: 0;
   font-size: 0.82rem;
@@ -1380,73 +1173,7 @@ body {
   color: var(--text-muted);
 }
 
-/* Round accent "+" next to a section title. */
-.section-header-actions {
-  flex-shrink: 0;
-  display: flex;
-  gap: 0.4rem;
-}
-
-.section-header-actions .btn,
-.section-header-actions button {
-  width: 40px;
-  height: 40px;
-  min-height: 40px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
-}
-
-/* "Add recurring bill" etc.: compact accent pill, not a full-width grey slab. */
-.recurring-add-toolbar {
-  display: flex;
-  justify-content: flex-start;
-  margin: 0 0 0.75rem;
-}
-
-.recurring-add-toolbar .btn {
-  width: auto;
-  min-height: 40px;
-  padding: 0.5rem 1rem;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
-  font-size: 0.9rem;
-}
-
-.recurring-add-toolbar .btn.btn-primary {
-  background: var(--surface-alt);
-  color: var(--text-muted);
-  box-shadow: none;
-}
-
 /* Add-form panel and items inside a section: soft inner tiles. */
-.recurring-add,
-.recurring-add--panel,
-.living-budget-card,
-.recurring-segment-row,
-.charge-compact-row-wrap,
-.living-budget-topup-row {
-  background: var(--surface-alt);
-  border: 0 !important;
-  border-radius: var(--radius-inner);
-}
-
-.recurring-add--panel {
-  padding: 1rem;
-  margin-bottom: 0.75rem;
-}
-
-.charge-compact-list,
-.living-budget-period-list,
-.household-ended-list {
-  display: grid;
-  gap: 0.5rem;
-}
 
 .manual-empty {
   padding: 0.9rem 1rem;
@@ -1466,9 +1193,6 @@ body {
 
 /* Phones: titles are self-explanatory; keep explanations short. */
 @media (max-width: 640px) {
-  .page-lead {
-    display: none;
-  }
 
   .manual-section-lead {
     display: -webkit-box;
@@ -1628,12 +1352,6 @@ body {
   background-color: var(--surface-alt);
 }
 
-.sheet-field-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
-}
-
 .sheet-editor .month-select {
   display: grid;
   grid-template-columns: 1.1fr 1fr;
@@ -1722,44 +1440,6 @@ body {
   font-weight: 650;
 }
 
-/* Read-only rows that open the sheet on tap. */
-.row-tappable {
-  width: 100%;
-  border: 0;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    background-color 0.15s ease,
-    transform 0.12s ease;
-}
-
-.row-tappable:hover {
-  background-color: color-mix(in srgb, var(--text) 4%, var(--surface));
-}
-
-.row-tappable:active {
-  transform: scale(0.99);
-}
-
-.row-chevron {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  margin-left: 0.25rem;
-  border-right: 2px solid var(--text-faint);
-  border-top: 2px solid var(--text-faint);
-  transform: rotate(45deg);
-}
-
-.sheet-add-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
 /* Wider screens: the sheet becomes a centred card. */
 @media (min-width: 641px) {
   .sheet-editor-backdrop {
@@ -1782,43 +1462,6 @@ body {
   .sheet-editor-backdrop.tx-sheet-leave-to .sheet-editor {
     transform: translateY(16px) scale(0.98);
   }
-}
-
-.mappings-sheet-hebrew {
-  display: block;
-  padding: 0.85rem 1rem;
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--surface-alt) 60%, transparent);
-  font-size: 1.05rem;
-  font-weight: 600;
-  text-align: right;
-}
-
-/* Tappable rows fill their card instead of drawing a second box inside it. */
-.mappings-card {
-  padding: 0;
-  overflow: hidden;
-}
-
-.mappings-card > .list-row,
-.charge-compact-row-wrap > .list-row,
-.recurring-card-single.list-row {
-  background: transparent;
-  border: 0;
-  border-radius: inherit;
-}
-
-.mappings-card > .list-row {
-  padding: 0.8rem 0.95rem;
-}
-
-.recurring-card--compact:has(> .recurring-card-single) {
-  padding: 0;
-  overflow: hidden;
-}
-
-.recurring-card-single.list-row {
-  padding: 0.9rem 1rem;
 }
 
 /* ---------- Loading: skeletons instead of spinners ---------- */
@@ -1906,7 +1549,6 @@ body {
 
 .skeleton-line--sm { height: 0.6rem; }
 .skeleton-line--lg { height: 1.3rem; }
-.skeleton-line--xl { height: 2.2rem; border-radius: 12px; }
 .skeleton-line--pill { height: 1.7rem; width: 42%; }
 .skeleton-line--w20 { width: 20%; }
 .skeleton-line--w30 { width: 30%; }
@@ -1916,9 +1558,7 @@ body {
 .skeleton-line--w50 { width: 50%; }
 .skeleton-line--w55 { width: 55%; }
 .skeleton-line--w60 { width: 60%; }
-.skeleton-line--w70 { width: 70%; }
 .skeleton-line--w80 { width: 80%; }
-.skeleton-line--w90 { width: 90%; }
 
 .skeleton-caption {
   margin: 0.2rem 0 0;
@@ -1943,42 +1583,10 @@ body {
 @media (prefers-reduced-motion: no-preference) {
   .summary-metrics,
 .manual-section,
-.mappings-list,
 .tx-row-mobile,
-.rv-list,
-.recurring-groups {
+.rv-list {
     animation: theme-fade-in 0.3s ease-out both;
   }
-}
-
-/* Budget hero: how much of the living budget is used. */
-.metric-budget-progress {
-  position: relative;
-  height: 6px;
-  margin: 0.75rem 0 0.15rem;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--text) 12%, transparent);
-}
-
-.metric-budget-progress__fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: currentColor;
-  opacity: 0.85;
-  transition: width 0.6s cubic-bezier(0.2, 0.9, 0.3, 1);
-}
-
-.metric-budget-breakdown__link {
-  border: 0;
-  background: none;
-  padding: 0;
-  font: inherit;
-  color: inherit;
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
-  text-underline-offset: 3px;
-  cursor: pointer;
 }
 
 /* ---------- Rarely used Budget sections: one quiet card with disclosure rows ---------- */
@@ -2082,85 +1690,11 @@ body {
   color: var(--text-faint);
 }
 
-/* Budget card: show what the total is made of, with an explicit Edit on each editable part. */
-.budget-parts {
-  list-style: none;
-  margin: 1rem 0 0;
-  padding: 0.35rem 0 0;
-  border-top: 1px solid var(--border);
-  display: grid;
-}
-
-.budget-parts__row {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  min-height: 46px;
-}
-
-.budget-parts__label {
-  flex: 1;
-  min-width: 0;
-  color: var(--text-muted);
-  font-size: 0.92rem;
-}
-
-.budget-parts__value {
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-
-.budget-edit-btn {
-  flex: none;
-  min-width: 56px;
-  min-height: 32px;
-  padding: 0.3rem 0.85rem;
-  border: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
-  font: inherit;
-  font-size: 0.85rem;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.budget-edit-btn:disabled {
-  opacity: 0.45;
-}
-
-.living-budget-breakdown__value .budget-edit-btn {
-  margin-left: 0.5rem;
-}
-
-/* Right side of a list row: amount on top, a status pill only when it says something. */
-.row-aside {
-  display: grid;
-  justify-items: end;
-  gap: 0.3rem;
-  flex: none;
-  text-align: right;
-}
-
-.row-aside__amount {
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.row-aside__status {
-  font-size: 0.72rem;
-  padding: 0.1rem 0.5rem;
-  white-space: nowrap;
-}
-
 /* Spending: clear breathing room and one heading style between sections. */
-.tx-section,
 .category-accordion {
   margin-top: 1.75rem;
 }
 
-.tx-section-title,
 .section-title {
   font-family: var(--font-display);
   font-size: 1.15rem;
@@ -2168,30 +1702,7 @@ body {
   letter-spacing: -0.01em;
 }
 
-.month-picker__hint--subtle {
-  font-size: 0.74rem;
-  color: var(--text-faint);
-}
-
 /* Phones: Julia's "View only" badge shrinks to an eye icon so the header fits. */
-@media (max-width: 640px) {
-  .readonly-badge {
-    flex: none;
-    width: 32px;
-    height: 32px;
-    min-height: 0;
-    padding: 0;
-    justify-content: center;
-    border-radius: 50%;
-    font-size: 0;
-  }
-
-  .readonly-badge::before {
-    content: "👁";
-    font-size: 15px;
-    line-height: 1;
-  }
-}
 
 /* Small phones (iPhone SE, 320px): keep the switch and the value; refresh stays on Home. */
 @media (max-width: 374px) {
@@ -2199,58 +1710,6 @@ body {
   .app-header {
     gap: 0.4rem;
   }
-}
-
-/* Budget: Recurring and One-time fold away with a one-line summary; + adds without opening. */
-.fold-section__head {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.fold-section__toggle {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  min-height: 52px;
-  padding: 0.2rem 0;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.fold-section__text {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 0.15rem;
-}
-
-.fold-section__title {
-  font-family: var(--font-display);
-  font-size: 1.08rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.fold-section__summary {
-  font-size: 0.85rem;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.fold-section__body {
-  margin-top: 0.75rem;
-  animation: theme-fade-in 0.2s ease-out both;
-}
-
-.fold-section__body > .manual-section-lead {
-  margin: 0 0 0.75rem;
 }
 
 /* ── Categories: grouped list, one tap target per row ── */
@@ -2502,9 +1961,6 @@ body {
 }
 
 /* ── Budget hero: one number, one status, one chart ── */
-.summary-metrics > .bh + .metric-grid {
-  margin-top: 0.75rem;
-}
 
 .bh {
   --bh-tone: var(--success);
@@ -2838,49 +2294,6 @@ body {
 }
 
 /* ── Category grid (shared) ── */
-.cg {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.4rem;
-}
-
-.cg-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.3rem;
-  min-height: 72px;
-  padding: 0.55rem 0.2rem;
-  border: 1.5px solid transparent;
-  border-radius: 16px;
-  background: var(--surface-alt);
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
-}
-
-.cg-tile--on {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 16%, var(--surface-alt));
-}
-
-.cg-icon {
-  font-size: 1.35rem;
-  line-height: 1;
-}
-
-.cg-name {
-  font-size: 0.7rem;
-  line-height: 1.2;
-  text-align: center;
-  color: var(--text-muted);
-  word-break: break-word;
-}
-
-.cg-tile--on .cg-name {
-  color: var(--text);
-  font-weight: 600;
-}
 
 /* ── Transaction list: icon rows grouped by day ── */
 .tx-row-mobile .tx-group + .tx-group {
@@ -3278,10 +2691,6 @@ body {
 .rv-row-meta {
   font-size: 0.8rem;
   color: var(--text-muted);
-}
-
-.rv-row-en {
-  color: var(--text);
 }
 
 .rv-empty {
@@ -3701,12 +3110,6 @@ button.bx-legend-item {
 
 .bx-legend-item b {
   font-variant-numeric: tabular-nums;
-}
-
-.bx-note {
-  margin: 0.6rem 0 0;
-  font-size: 0.78rem;
-  color: var(--text-faint);
 }
 
 .bx-pill {
@@ -4281,23 +3684,6 @@ button.bx-row {
   font-weight: 600;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-}
-
-.bh-chip--record {
-  background: color-mix(in srgb, var(--danger) 16%, transparent);
-  color: var(--danger);
-}
-
-.bh-byday {
-  margin: 0.55rem 0 0;
-  font-size: 0.8rem;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.bh-byday--record {
-  color: var(--danger);
-  font-weight: 700;
 }
 
 .bh-compare {
