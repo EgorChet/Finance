@@ -28,6 +28,8 @@ export interface Transaction {
   category_original?: string;
   /** A name given to the charges of a regular bill; shown instead of the bank's wording. */
   display_name?: string;
+  /** Bundled logo key shown instead of the merchant's own mark (charges from a second card). */
+  logo_key?: string;
 }
 
 export interface CategorySummary {

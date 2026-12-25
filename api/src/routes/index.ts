@@ -66,6 +66,7 @@ import {
 } from "../services/fixedCharges.js";
 import { loadLivingBudgetData, loadLivingBudgetSegments, saveLivingBudget, validateLivingBudget, effectiveLivingBudget, setMonthEstimate, normalizeEstimates } from "../services/livingBudget.js";
 import { ensureAuxCachesFresh } from "../middleware/auxCache.js";
+import { loadExtraCharges, parseExtraChargesBody, removeExtraCharges, saveExtraCharges } from "../services/extraCharges.js";
 import { getKaspaHistory, getKaspaQuote } from "../services/kaspaPrice.js";
 import { mergeInvestments, withAllTime } from "../services/investment.js";
 import { ownerOnly } from "./payslips.js";
@@ -200,6 +201,7 @@ router.get("/home-data", async (req, res) => {
     pace_months: paceKeys.length,
     pace_months_requested: paceMonths,
     fixed_charges: loadFixedCharges(),
+    extra_charges: loadExtraCharges(),
     regular_charges: await loadRegularChargeOverrides(),
     // The periods already carry the payslip / expected months: every calculation can use them as they are.
     living_budget: {
@@ -267,6 +269,7 @@ router.get("/summary", async (req, res) => {
       referenceDate: householdNow(),
       monthKey,
       reports,
+      extraCharges: loadExtraCharges(),
     }),
   );
   res.json({ ...summary, currency: "ILS", settings: { cycle_day: settings.cycle_day } });
@@ -348,6 +351,34 @@ router.put("/fixed-charges", async (req, res) => {
   }
   const saved = await saveFixedCharges(charges);
   res.json({ saved: true, charges: saved });
+});
+
+/**
+ * Charges from a second card that has no statement import (see core/spending/extraCharges.ts).
+ * Stored on their own; statement uploads and syncs never touch them. POST adds or updates by id.
+ */
+router.get("/extra-charges", (_req, res) => {
+  res.json({ charges: loadExtraCharges() });
+});
+
+router.post("/extra-charges", async (req, res) => {
+  const parsed = parseExtraChargesBody(req.body);
+  if (typeof parsed === "string") {
+    res.status(400).json({ error: parsed });
+    return;
+  }
+  const result = await saveExtraCharges(parsed);
+  res.json({ saved: true, added: result.added, updated: result.updated, unchanged: result.unchanged, charges: result.charges });
+});
+
+router.post("/extra-charges/remove", async (req, res) => {
+  const ids = (req.body as { ids?: unknown })?.ids;
+  if (!Array.isArray(ids) || !ids.length || !ids.every((id) => typeof id === "string" && id.trim())) {
+    res.status(400).json({ error: "ids array of strings required" });
+    return;
+  }
+  const result = await removeExtraCharges(ids.map((id) => String(id).trim()));
+  res.json({ ok: true, removed: result.removed, charges: result.charges });
 });
 
 /** Regular charges (bills / subscriptions set aside until they post): lines switched off, hand-set amounts. */

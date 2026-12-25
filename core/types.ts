@@ -21,6 +21,8 @@ export interface Transaction {
   category_original?: string;
   /** A name you gave the charges of a regular bill (e.g. the BIT transfers to your barber); shown instead of the bank's. */
   display_name?: string;
+  /** Bundled logo key shown instead of the merchant's own mark (charges from a second card). */
+  logo_key?: string;
 }
 
 export interface CategorySummary {

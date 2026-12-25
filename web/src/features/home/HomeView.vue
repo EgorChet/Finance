@@ -116,6 +116,7 @@ import {
   monthTopupsForMonth,
 } from "@/features/household/utils/livingBudget";
 import type { ConfiguredCharge } from "@/features/household/utils/fixedCharges";
+import type { ExtraCharge } from "@core/spending/extraCharges";
 import {
   buildCycleReport,
   cycleNeedsOpenTab,
@@ -152,6 +153,7 @@ const months = ref<MonthItem[]>([]);
 const statementSummaries = ref<{ billing_date: string; total: number; partial?: boolean }[]>([]);
 const currentMonthKey = ref<string | null>(null);
 const configuredCharges = ref<ConfiguredCharge[]>([]);
+const extraCharges = ref<ExtraCharge[]>([]);
 const regularChargeOverrides = ref<RegularChargeOverrides>({});
 // Month-by-month salary: which months already have a payslip or an expected amount, and what to offer.
 const monthBases = ref<LivingBudgetMonthBase[]>([]);
@@ -385,7 +387,7 @@ async function buildCycleReportForKey(monthKey: string): Promise<SpendingReport>
     prevPartial && prevPartial.key !== partial?.key ? await loadPartialReport(prevPartial.key) : null;
   const ownTxs = ownReport?.transactions ?? [];
   const prevSpill = nextCycleTxsFromPreviousReport(prevReport, start);
-  const txs = sourceTxsForOpenCycle(start, ownTxs, prevSpill);
+  const txs = sourceTxsForOpenCycle(start, ownTxs, prevSpill, extraCharges.value);
   pruneStaleManualCycleSpend(start, {
     statementSavedAt: statementAt,
     hasStatementSpend: ownTxs.length > 0 || prevSpill.length > 0,
@@ -442,6 +444,7 @@ async function applySpendingBundle(bundle: HomeDataBundle, opts: { preserveMonth
   }));
   if (auth.isDemo && bundle.demo_as_of) auth.demoAsOf = bundle.demo_as_of;
   configuredCharges.value = bundle.fixed_charges;
+  extraCharges.value = bundle.extra_charges ?? [];
   regularChargeOverrides.value = bundle.regular_charges ?? {};
   paceReport.value = bundle.report;
   livingBudgetSegments.value = bundle.living_budget.segments.map(normalizeLivingBudgetSegment);

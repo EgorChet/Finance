@@ -151,6 +151,7 @@ import {
 } from "@/shared/utils/transactionPeriod";
 import { transactionKey } from "@/shared/utils/transactionKey";
 import type { ConfiguredCharge } from "@/features/household/utils/fixedCharges";
+import type { ExtraCharge } from "@core/spending/extraCharges";
 import {
   type LivingBudgetMonthTopup,
   type LivingBudgetSegment,
@@ -181,6 +182,7 @@ const error = ref("");
 const report = ref<SpendingReport | null>(null);
 const paceReport = ref<SpendingReport | null>(null);
 const configuredCharges = ref<ConfiguredCharge[]>([]);
+const extraCharges = ref<ExtraCharge[]>([]);
 const regularChargeOverrides = ref<RegularChargeOverrides>({});
 const livingBudgetSegments = ref<LivingBudgetSegment[]>([]);
 const livingBudgetMonthTopups = ref<LivingBudgetMonthTopup[]>([]);
@@ -617,7 +619,7 @@ async function buildLocalCycleReport(monthKey: string): Promise<SpendingReport> 
       ? await loadPartialReport(prevPartial.key)
       : null;
   const prevSpill = nextCycleTxsFromPreviousReport(prevReport, start);
-  const txs = sourceTxsForOpenCycle(start, ownTxs, prevSpill);
+  const txs = sourceTxsForOpenCycle(start, ownTxs, prevSpill, extraCharges.value);
   pruneStaleManualCycleSpend(start, {
     statementSavedAt: statementAt,
     hasStatementSpend: ownTxs.length > 0 || prevSpill.length > 0,
@@ -686,6 +688,7 @@ async function refreshConfiguredCharges() {
   const token = auth.token || undefined;
   const bundle = await homeData.load(demo, token, { force: true });
   configuredCharges.value = bundle.fixed_charges;
+  extraCharges.value = bundle.extra_charges ?? [];
   regularChargeOverrides.value = bundle.regular_charges ?? {};
   livingBudgetSegments.value = bundle.living_budget.segments.map((s) => normalizeLivingBudgetSegment(s));
   livingBudgetMonthTopups.value = (bundle.living_budget.month_topups || []).map((t) =>
@@ -818,6 +821,7 @@ async function applyFromBundle(bundle: HomeDataBundle, opts: { preserveSelection
   seedMonthReportCache(bundle.scoped_reports);
   summary.value = mapSummaryRows(bundle.summary, bundle.months);
   configuredCharges.value = bundle.fixed_charges;
+  extraCharges.value = bundle.extra_charges ?? [];
   regularChargeOverrides.value = bundle.regular_charges ?? {};
   paceReport.value = bundle.report;
   paceReportIsFull.value = false;

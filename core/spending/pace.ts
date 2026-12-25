@@ -15,6 +15,7 @@ import { billingCycleLabel, openCycleTabLabel, roundMoney } from "../utils/forma
 import { dateLocaleTag } from "../utils/displayLocale.js";
 import { dedupeAcrossSnapshots, effectiveSpend, filterSpendTransactions } from "../utils/transaction.js";
 import { isBeingReceived } from "./pendingChecks.js";
+import { mergeExtraCharges, type ExtraCharge } from "./extraCharges.js";
 
 function rebuildTxSummaries(report: SpendingReport, transactions: Transaction[]): SpendingReport {
   const dates = transactions.map((t) => t.date).sort();
@@ -1258,6 +1259,20 @@ export function withoutSpilloverForClosedStatement<R extends SpendingReport>(
 
 /** Merge this cycle's partial (if any) with spillover from the previous partial. */
 export function sourceTxsForOpenCycle(
+  cycleStart: string,
+  ownPartialTxs: Transaction[],
+  previousSpillOrFullTxs: Transaction[],
+  extraCharges?: ExtraCharge[] | null,
+): Transaction[] {
+  const txs = statementTxsForOpenCycle(cycleStart, ownPartialTxs, previousSpillOrFullTxs);
+  // Charges from a second card (their own store). A partial statement for this cycle already got
+  // them on the server, with exclusions and splits applied, so they are only added here when the
+  // cycle has no partial yet (the cycle report caps them at its end).
+  if (ownPartialTxs.length) return txs;
+  return mergeExtraCharges(txs, extraCharges, cycleStart);
+}
+
+function statementTxsForOpenCycle(
   cycleStart: string,
   ownPartialTxs: Transaction[],
   previousSpillOrFullTxs: Transaction[],

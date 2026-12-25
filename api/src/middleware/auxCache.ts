@@ -1,6 +1,7 @@
 import { refreshAdjustmentsCache } from "../services/adjustments.js";
 import { refreshExclusionsCache } from "../services/exclusions.js";
 import { refreshFixedChargesCache } from "../services/fixedCharges.js";
+import { refreshExtraChargesCache } from "../services/extraCharges.js";
 import { refreshLivingBudgetCache } from "../services/livingBudget.js";
 import { refreshRegularChargesCache } from "../services/regularCharges.js";
 import { ensureDailyFallback } from "../utils/fxRates.js";
@@ -17,6 +18,7 @@ export async function ensureAuxCachesFresh(): Promise<void> {
     refreshExclusionsCache(),
     refreshAdjustmentsCache(),
     refreshFixedChargesCache(),
+    refreshExtraChargesCache(),
     refreshLivingBudgetCache(),
     refreshRegularChargesCache(),
     ensureDailyFallback(),

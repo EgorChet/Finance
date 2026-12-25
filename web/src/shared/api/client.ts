@@ -141,6 +141,8 @@ export async function fetchHomeData(demo: boolean, token?: string, paceMonths = 
     pace_months?: number;
     pace_months_requested?: number;
     fixed_charges: ConfiguredCharge[];
+    /** Charges from a second card with no statement import. */
+    extra_charges?: import("@core/spending/extraCharges").ExtraCharge[];
     regular_charges?: import("@core/spending/regularCharges").RegularChargeOverrides;
     living_budget: {
       segments: import("@/features/household/utils/livingBudget").LivingBudgetSegment[];

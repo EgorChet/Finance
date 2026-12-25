@@ -17,6 +17,7 @@ import type {
   UploadJobsData,
 } from "../types.js";
 import { DATA_DIR, STATEMENTS_DIR, useLocalFileStorage } from "./paths.js";
+import type { ExtraChargesData } from "../../../core/spending/extraCharges.js";
 
 export type { UploadJobsData };
 
@@ -26,6 +27,7 @@ const REVIEW_PATH = path.join(DATA_DIR, "review_progress.json");
 const EXCLUSIONS_PATH = path.join(DATA_DIR, "user_exclusions.json");
 const ADJUSTMENTS_PATH = path.join(DATA_DIR, "user_adjustments.json");
 const FIXED_CHARGES_PATH = path.join(DATA_DIR, "user_fixed_charges.json");
+const EXTRA_CHARGES_PATH = path.join(DATA_DIR, "user_extra_charges.json");
 const LIVING_BUDGET_PATH = path.join(DATA_DIR, "user_living_budget.json");
 const PACE_SETTINGS_PATH = path.join(DATA_DIR, "user_pace_settings.json");
 const LABEL_SUGGESTIONS_PATH = path.join(DATA_DIR, "label_suggestions.json");
@@ -141,6 +143,25 @@ export async function writeFixedCharges(data: FixedChargesData): Promise<void> {
   await fs.mkdir(DATA_DIR, { recursive: true });
   data.updated_at = new Date().toISOString();
   await fs.writeFile(FIXED_CHARGES_PATH, JSON.stringify(data, null, 2), "utf-8");
+}
+
+/** Charges from a second card. A missing file is an empty list; a broken one throws (never overwrite it). */
+export async function readExtraCharges(): Promise<ExtraChargesData> {
+  let raw: string;
+  try {
+    raw = await fs.readFile(EXTRA_CHARGES_PATH, "utf-8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { charges: [], updated_at: null };
+    throw e;
+  }
+  const data = JSON.parse(raw) as ExtraChargesData;
+  return { charges: data.charges || [], updated_at: data.updated_at ?? null };
+}
+
+export async function writeExtraCharges(data: ExtraChargesData): Promise<void> {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  data.updated_at = new Date().toISOString();
+  await fs.writeFile(EXTRA_CHARGES_PATH, JSON.stringify(data, null, 2), "utf-8");
 }
 
 export async function readLivingBudget(): Promise<LivingBudgetData> {

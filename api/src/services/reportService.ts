@@ -15,6 +15,7 @@ import {
 } from "../utils/billingCycle.js";
 import { canonicalMerchantEnglish } from "../utils/merchantVendor.js";
 import { augmentReport, rebuildReportSummaries } from "./fixedCharges.js";
+import { withExtraCharges } from "./extraChargesReport.js";
 import { applyAdjustments } from "./adjustments.js";
 import { applyExclusions } from "./exclusions.js";
 import { dedupeAcrossSnapshots, normalizeForeignCharges, shouldSkipNonSpendRow } from "../utils/fx.js";
@@ -141,7 +142,9 @@ export function finalizeReport(report: SpendingReport): SpendingReport {
   const withFx = changed
     ? rebuildReportSummaries({ ...base, transactions: normalizedTxs })
     : base;
-  return applyRegularAliases(applyAdjustments(applyExclusions(augmentReport(remapLegacyCategories(withFx)))));
+  return applyRegularAliases(
+    applyAdjustments(applyExclusions(withExtraCharges(augmentReport(remapLegacyCategories(withFx))))),
+  );
 }
 
 export async function finalizeReportAsync(report: SpendingReport): Promise<SpendingReport> {
