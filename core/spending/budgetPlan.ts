@@ -9,8 +9,8 @@
  * 2. Spending curve: from your last completed cycles the app learns what share of the
  *    flexible spending is usually gone by each point of the cycle (e.g. 45% by day 10).
  *    Without enough history it falls back to an even split.
- * 3. Plan through yesterday = flexible money × curve. Buffer = plan − flexible spent.
- * 4. Colour: flexible money left vs what the plan still expects you to need.
+ * 3. Plan through the end of today = flexible money × curve. Buffer = plan − flexible spent.
+ * 4. Colour: flexible money left vs what the plan still expects you to need, today included.
  *      green  ≥ 90%  — keep going as usual
  *      yellow 75–90% — trim a little
  *      red    < 75%, or the money is already gone
@@ -425,7 +425,10 @@ export function computeBudgetPlan(
     cycle.cycleDay,
     cycle.referenceDate,
   );
-  const daysLeft = Math.max(0, cycleLength - dayIndex + 1);
+  // Once the cycle is over the day index stays on its last day, but no days are left.
+  const ref = cycle.referenceDate;
+  const todayIso = `${ref.getFullYear()}-${String(ref.getMonth() + 1).padStart(2, "0")}-${String(ref.getDate()).padStart(2, "0")}`;
+  const daysLeft = todayIso > end ? 0 : Math.max(0, cycleLength - dayIndex + 1);
 
   const rules = resolveRegularCharges(cycle.regularCharges);
   const breakdown = budgetSpendBreakdown(cycleTransactions);
@@ -469,8 +472,6 @@ export function computeBudgetPlan(
   }
 
   // Regular charges expected this cycle (or late from the last one) that haven't posted yet.
-  const ref = cycle.referenceDate;
-  const todayIso = `${ref.getFullYear()}-${String(ref.getMonth() + 1).padStart(2, "0")}-${String(ref.getDate()).padStart(2, "0")}`;
   const regularCharges = regularChargesForCycle(rules, cycleTransactions, cycle.history, start, end, todayIso);
   // A bill you also entered under Budget is already counted there.
   const covered = rulesCoveredByConfigured(rules, configuredChargesForCycle(start, cycle.configuredCharges ?? [], end));
@@ -523,11 +524,13 @@ export function computeBudgetPlan(
   const planPerDay = cycleLength > 0 ? roundMoney(flexBudget / cycleLength) : 0;
   const planPerDayAhead = daysLeft > 0 ? roundMoney(expectedAhead / daysLeft) : 0;
   const perDayLeft = daysLeft > 0 ? roundMoney(Math.max(0, flexLeft) / daysLeft) : 0;
-  const allowanceRatio = expectedAhead > 0 ? flexLeft / expectedAhead : flexLeft >= 0 ? 1 : 0;
+  // No flexible money at all because the bills take more than the budget is "already gone", not on track.
+  const allowanceRatio = expectedAhead > 0 ? flexLeft / expectedAhead : flexLeft >= 0 && bills <= budget ? 1 : 0;
 
   let tone: BudgetPlanTone;
   let status: string;
-  if (moneyLeft < 0 || flexLeft < 0) {
+  // A finished cycle is judged by what was spent: a bill that never came no longer holds money.
+  if (moneyLeft < 0 || (flexLeft < 0 && daysLeft > 0)) {
     tone = "bad";
     status = "Over budget";
   } else if (daysLeft === 0) {

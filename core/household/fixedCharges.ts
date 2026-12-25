@@ -114,7 +114,8 @@ function dayIndexInCycle(cycleStart: string, chargeDate: string): number {
   const [cy, cm, cd] = chargeDate.slice(0, 10).split("-").map(Number);
   const start = new Date(sy, sm - 1, sd);
   const charge = new Date(cy, cm - 1, cd);
-  return Math.floor((charge.getTime() - start.getTime()) / 86400000) + 1;
+  // Rounded: a cycle with the 23-hour day (clocks go forward) is an hour short of whole days.
+  return Math.round((charge.getTime() - start.getTime()) / 86400000) + 1;
 }
 
 /** Configured everyday charges through dayIndex (Cibus etc.) — from settings, not bank txs. */

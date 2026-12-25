@@ -154,12 +154,14 @@ export function matchRegularCharge(tx: Transaction, rules: readonly RegularCharg
   }
   // Charges you entered under Budget are merged in as their own rows — never mistake them for a card charge.
   if (tx.notes?.startsWith("fixed_charge:")) return null;
-  const amount = effectiveSpend(tx);
+  // What the card was charged, not your share: a split (or fully repaid) bill is still this bill,
+  // or it would count as everyday spending while a second one stays set aside.
+  const amount = tx.charge_amount;
   if (!(amount > 0)) return null;
   const text = `${tx.merchant_he ?? ""} ${tx.merchant_en ?? ""}`;
   for (const rule of rules) {
     if (rule.merchant != null ? (tx.merchant_he ?? "").trim() !== rule.merchant : !rule.pattern.test(text)) continue;
-    if (rule.exactAmount != null && Math.abs(tx.charge_amount - rule.exactAmount) > 0.5) continue;
+    if (rule.exactAmount != null && Math.abs(amount - rule.exactAmount) > 0.5) continue;
     if (rule.minAmount != null && amount < rule.minAmount) continue;
     return rule;
   }
@@ -242,7 +244,9 @@ function postings(txs: Transaction[]): { date: string; amount: number }[] {
   return out.map((p) => ({ date: p.date, amount: roundMoney(p.amount) }));
 }
 
-function estimateAmount(rule: RegularChargeRule, past: { date: string; amount: number }[], expected: string | null) {
+function estimateAmount(rule: RegularChargeRule, postings: { date: string; amount: number }[], expected: string | null) {
+  // One you were paid back in full keeps the rhythm but says nothing about the next amount.
+  const past = postings.filter((p) => p.amount > 0);
   if (hasFixedAmount(rule)) return { amount: rule.defaultAmount, basis: "your amount" };
   if (!past.length) return { amount: rule.defaultAmount, basis: "usual amount" };
   const last = past[past.length - 1];
@@ -281,11 +285,20 @@ export function regularChargesForCycle(
 ): RegularChargeStatus[] {
   const seen = new Set<string>();
   const all: Transaction[] = [];
-  for (const tx of [...(history ?? []), ...cycleTransactions]) {
-    const key = `${tx.date.slice(0, 10)}|${tx.merchant_he}|${tx.charge_amount}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    all.push(tx);
+  for (const list of [history ?? [], cycleTransactions]) {
+    // The same row on both lists is one charge; two identical rows on ONE list are two charges.
+    // A hold and its posted charge differ only in `notes`: those stay one, as before.
+    const copies = new Map<string, number>();
+    for (const tx of list) {
+      const base = `${tx.date.slice(0, 10)}|${tx.merchant_he}|${tx.charge_amount}`;
+      const row = `${base}|${tx.notes ?? ""}`;
+      const n = copies.get(row) ?? 0;
+      copies.set(row, n + 1);
+      const key = `${base}#${n}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      all.push(tx);
+    }
   }
   const inCycle = new Set(cycleTransactions);
   // Dates this cycle's statement covers: from the day before the cycle starts to the day before it ends.

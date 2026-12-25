@@ -152,7 +152,7 @@ export function bracketTax(income: number, months: number, law: SalaryLaw): numb
 }
 
 export function marginalRate(income: number, months: number, law: SalaryLaw): number {
-  for (const b of law.brackets) if (income <= b.upTo * months) return b.rate;
+  for (const b of law.brackets) if (income < b.upTo * months) return b.rate;
   return law.brackets[law.brackets.length - 1].rate;
 }
 
@@ -222,7 +222,8 @@ export function grossForNet(
   const target = clean(targetNet);
   if (target <= 0) return null;
   const netAt = (gross: number) => computeSalary({ ...input, gross }, law).net;
-  let lo = target;
+  // From 0, not from the target: in a month with a tax refund the gross is below the net.
+  let lo = 0;
   let hi = Math.max(target * 3, 10000);
   if (netAt(hi) < target) return null;
   for (let i = 0; i < 60; i++) {
