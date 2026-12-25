@@ -2,8 +2,10 @@
  * Regular charges: bills and subscriptions that come every month or every two months.
  * Each one is set aside in the cycle it's expected in, until the real charge posts.
  *
- * - Next date = the month after the last posting (+1 or +2), on the day of the month it
- *   usually posts (median of recent postings). One that came early moves the next date with it.
+ * - Next date = the day of the month it usually posts (median of recent postings) that is nearest
+ *   to one period (1 or 2 months) after the last posting. So a bill that slips over the end of a
+ *   month keeps its rhythm: usual day 28, February's came on 1 March → the next is 28 March, not
+ *   28 April; usual day 1, March's came on 27 February → the next is 1 April.
  * - A cycle's bills are the ones on its statement. The bank closes the statement before the
  *   cycle day: a charge dated the day before (the 9th, cycle day 10) is billed with the NEXT
  *   cycle (real statement: the 9 Oct charges were on the one billed 10 Nov). So a bill expected
@@ -222,14 +224,21 @@ function daysApart(a: string, b: string): number {
   return Math.round((parse(b).getTime() - parse(a).getTime()) / 86400000);
 }
 
-/** Month after the last posting (+everyMonths), on the usual day of the month. */
+/** The usual day of the month nearest to one period after the last posting. */
 function nextDate(past: { date: string }[], everyMonths: number): string {
   const last = past[past.length - 1].date;
   const days = past.slice(-6).map((p) => Number(p.date.slice(8, 10))).sort((a, b) => a - b);
   const usualDay = days[Math.floor((days.length - 1) / 2)];
-  const [y, m] = last.split("-").map(Number);
-  const lastOfMonth = new Date(y, m - 1 + everyMonths + 1, 0).getDate();
-  return iso(new Date(y, m - 1 + everyMonths, Math.min(usualDay, lastOfMonth)));
+  const target = addMonths(last, everyMonths);
+  const [y, m] = target.split("-").map(Number);
+  let best = "";
+  // The target's own month first: it wins a tie.
+  for (const shift of [0, -1, 1]) {
+    const lastOfMonth = new Date(y, m + shift, 0).getDate();
+    const date = iso(new Date(y, m - 1 + shift, Math.min(usualDay, lastOfMonth)));
+    if (!best || Math.abs(daysApart(target, date)) < Math.abs(daysApart(target, best))) best = date;
+  }
+  return best;
 }
 
 /** Charges of one bill a few days apart (HOT's two lines) count as one posting. */
