@@ -4,21 +4,23 @@
     <AppLoader v-if="!settled" variant="card" title="Counting your savings" />
 
     <template v-else-if="card">
-      <article class="sv-hero sv-hero--tap" role="button" tabindex="0" @click="openDetail('all')" @keydown.enter="openDetail('all')">
-        <p class="sv-label">{{ t("Savings in total") }}</p>
-        <p class="sv-big">{{ formatIlsWhole(card.totalIls) }}</p>
-        <div v-if="card.yearTotal > 0 || card.marketIls != null" class="sv-chips">
-          <p v-if="card.yearTotal > 0" class="sv-chip">{{ t("Put aside this year") }} +{{ formatIlsWhole(card.yearTotal) }}</p>
-          <p v-if="card.marketIls != null" class="sv-chip" :class="card.marketIls < 0 ? 'is-down' : ''">{{ t("Price change this year") }} {{ signedIls(card.marketIls) }}</p>
-        </div>
-        <p v-if="card.totalYearIls != null" class="sv-sub sv-year-total">{{ t("Total this year") }}: <strong>{{ signedIls(card.totalYearIls) }}</strong></p>
-        <p v-if="card.fundsNote" class="sv-sub">{{ card.fundsNote }}</p>
-        <p v-if="card.partial" class="sv-sub">{{ t("Without crypto and stocks: no dollar rate yet") }}</p>
+      <!-- The details are the payslips month by month, so without payslips there is nothing to open. -->
+      <component :is="payslips.length ? 'button' : 'div'" :type="payslips.length ? 'button' : undefined" class="sv-hero" :class="{ 'sv-hero--tap': payslips.length }" @click="payslips.length && openDetail('all')">
+        <span class="sv-label">{{ t("Savings in total") }}</span>
+        <span class="sv-big">{{ formatIlsWhole(card.totalIls) }}<span v-if="payslips.length" class="sv-chev" aria-hidden="true">›</span></span>
+        <span v-if="card.yearTotal > 0 || card.marketIls != null" class="sv-chips">
+          <span v-if="card.yearTotal > 0" class="sv-chip">{{ t("Put aside this year") }} +{{ formatIlsWhole(card.yearTotal) }}</span>
+          <span v-if="card.marketIls != null" class="sv-chip" :class="card.marketIls < 0 ? 'is-down' : ''">{{ t("Price change this year") }} {{ signedIls(card.marketIls) }}</span>
+        </span>
+        <span v-if="card.totalYearIls != null" class="sv-sub sv-year-total">{{ t("Total this year") }}: <strong>{{ signedIls(card.totalYearIls) }}</strong></span>
+        <span v-if="card.fundsNote" class="sv-sub">{{ card.fundsNote }}</span>
+        <span v-if="payslipsFailed" class="sv-sub">{{ t("Without pension and study fund: the payslips didn't load") }}</span>
+        <span v-if="card.partial" class="sv-sub">{{ t("Without crypto and stocks: no dollar rate yet") }}</span>
 
-        <div class="sv-bar" role="img" :aria-label="t('Savings in total')">
+        <span class="sv-bar" aria-hidden="true">
           <span v-for="r in card.rows" :key="r.key" :style="{ flexGrow: r.ils, background: r.color }" />
-        </div>
-      </article>
+        </span>
+      </component>
 
       <div v-if="card.hasAllTime" class="seg sv-seg" role="tablist" :aria-label="t('Change')">
         <button type="button" role="tab" class="seg-btn" :class="{ 'seg-btn--on': period === 'ytd' }" :aria-selected="period === 'ytd'" @click="period = 'ytd'">{{ t("This year") }}</button>
@@ -93,11 +95,13 @@ import MoneyIcon from "@/features/money/MoneyIcon.vue";
 import kaspaLogo from "@/assets/kaspa.png";
 import { usePortfolioStore } from "@/shared/stores/portfolio";
 import { formatIlsWhole, formatUsd } from "@/shared/utils/format";
+import { friendlyError } from "@/shared/utils/friendlyError";
+import { showToast } from "@/shared/composables/useToast";
 import { savingsByMonth, savingsFromPayslips, type Payslip } from "@core/salary/payslip";
 import FundSheet, { type FundKey } from "@/features/money/FundSheet.vue";
 import KaspaSheet from "@/features/money/KaspaSheet.vue";
 
-const props = defineProps<{ payslips: Payslip[]; payslipsReady: boolean }>();
+const props = defineProps<{ payslips: Payslip[]; payslipsReady: boolean; payslipsFailed?: boolean }>();
 /** Which change the crypto and stock rows show: since 1 January, or since the money went in. */
 const period = ref<"ytd" | "all">("ytd");
 const portfolio = usePortfolioStore();
@@ -148,7 +152,13 @@ async function loadInvested() {
     /* the row just stays empty */
   }
 }
-function openInvested() {
+async function openInvested() {
+  // Without the stored amounts the form would open on zeros, and saving it would wipe them.
+  if (!invested.value) await loadInvested();
+  if (!invested.value) {
+    showToast(t("Couldn't load the saved amounts. Try again."));
+    return;
+  }
   draftKas.value = invested.value?.kaspa_usd ?? 0;
   draftFxcn.value = invested.value?.fxcn_usd ?? 0;
   investedError.value = "";
@@ -161,9 +171,10 @@ async function saveInvested() {
     // 0 or empty removes the amount.
     invested.value = await saveInvestments({ kaspa_usd: draftKas.value > 0 ? draftKas.value : null, fxcn_usd: draftFxcn.value > 0 ? draftFxcn.value : null }, auth.token || undefined);
     investedOpen.value = false;
+    showToast(t("Saved"));
     void portfolio.refresh(false, auth.token || undefined, true); // the all-time change is recalculated from the new amounts
   } catch (e) {
-    investedError.value = e instanceof Error ? e.message : String(e);
+    investedError.value = friendlyError(e);
   } finally {
     investedSaving.value = false;
   }
@@ -211,7 +222,7 @@ const fundKey = ref<FundKey>("pension");
 const monthsList = computed(() => savingsByMonth(props.payslips));
 const FUND_COLORS: Record<FundKey, string> = { all: "#ffcf3f", pension: "#8b7cff", pitzuim: "#2dd4bf", study: "#fbbf24" };
 const fundColor = computed(() => FUND_COLORS[fundKey.value]);
-const fundTitle = computed(() => ({ all: t("Savings in total"), pension: t("Pension"), pitzuim: t("Pitzuim"), study: t("Study fund") })[fundKey.value]);
+const fundTitle = computed(() => ({ all: t("Put aside from payslips"), pension: t("Pension"), pitzuim: t("Pitzuim"), study: t("Study fund") })[fundKey.value]);
 function openDetail(d: FundKey | "kaspa") {
   if (d === "kaspa") kaspaOpen.value = true;
   else {
@@ -334,16 +345,27 @@ const card = computed(() => {
   min-width: 0;
 }
 .sv-hero {
+  display: block;
+  width: 100%;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   padding: 1.2rem 1.2rem 1.1rem;
   border-radius: 24px;
   background: var(--hero-neutral);
 }
 .sv-label {
+  display: block;
   margin: 0;
   font-size: 0.82rem;
   color: var(--text-muted);
 }
 .sv-big {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
   margin: 0.15rem 0 0.4rem;
   font-size: 2.4rem;
   font-weight: 750;
@@ -374,6 +396,7 @@ const card = computed(() => {
   font-weight: 650;
 }
 .sv-sub {
+  display: block;
   margin: 0 0 0.6rem;
   font-size: 0.82rem;
   color: var(--text-faint);
@@ -415,13 +438,15 @@ li + li > .sv-row {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.sv-row--tap:active {
+.sv-row--tap:active,
+.sv-hero--tap:active {
   opacity: 0.7;
 }
 .sv-chev {
   flex: none;
   color: var(--text-muted);
   font-size: 1.4rem;
+  font-weight: 400;
 }
 .sv-icon {
   flex: none;

@@ -1,14 +1,15 @@
-import express, { Router } from "express";
+import { asyncRouter } from "../middleware/asyncRouter.js";
 import multer from "multer";
 import { warmAnalyzerDetailed } from "../services/analyzerClient.js";
 import {
   ingestStatementBuffer,
+  MAX_STATEMENT_BYTES,
   parseStatementType,
   uploadErrorResponse,
 } from "../services/statementUpload.js";
 
-const upload = multer({ storage: multer.memoryStorage() });
-const router = Router();
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_STATEMENT_BYTES } });
+const router = asyncRouter();
 
 /** Brief warmup budget per HTTP call — Apps Script polls this on free-tier cold starts. */
 const WAKE_HTTP_ATTEMPTS = Number(process.env.ANALYZER_WAKE_HTTP_ATTEMPTS || 3);

@@ -35,6 +35,7 @@ import {
   formatOverviewMonthLabel,
   getBillingCycle,
   getCycleRangeForStart,
+  isCycleEnded,
   isCycleMonthKey,
   mergeMonthsWithOpenCycles,
   previousCycleStart,
@@ -106,7 +107,7 @@ export interface SpendingSummary {
   pace_status: string | null;
   /** Flexible money spread evenly over the cycle (budget − rent, loans, vaad bayit). */
   plan_per_day: number | null;
-  /** Plan through yesterday − flexible spent. Positive = under plan. */
+  /** Plan through the end of today − flexible spent. Positive = under plan. */
   plan_buffer: number | null;
   /** Bills and subscriptions expected this cycle that haven't been charged yet (already taken out of the daily number). */
   set_aside: { name: string; amount: number; expected: string | null; late: boolean }[];
@@ -163,6 +164,7 @@ export function computeSpendingSummary(input: SummaryInputs): SpendingSummary {
     report = buildCycleReport(txs, cycleStart, end, {
       includeFixed: loadPaceIncludeFixed(),
       manualSpend: manualUsed,
+      today: refDate,
       configuredCharges: input.fixedCharges,
     });
   } else if (monthKey) {
@@ -190,7 +192,11 @@ export function computeSpendingSummary(input: SummaryInputs): SpendingSummary {
   if (openCycle) {
     const { dayIndex, cycleLength } = getBillingCycle(refDate, cycleDay);
     daysLeft = cycleLength - dayIndex + 1;
-    if (cycleStart) cycleEnd = getCycleRangeForStart(cycleStart, cycleDay).end;
+    if (cycleStart) {
+      cycleEnd = getCycleRangeForStart(cycleStart, cycleDay).end;
+      // Over, only its statement is missing: the days above belong to the cycle after it.
+      if (isCycleEnded(cycleStart, cycleDay, refDate)) daysLeft = 0;
+    }
   }
 
   let plan: BudgetPlan | null = null;
@@ -246,7 +252,7 @@ export function computeSpendingSummary(input: SummaryInputs): SpendingSummary {
     plan_per_day: plan?.planPerDay ?? null,
     plan_buffer: plan?.buffer ?? null,
     set_aside: (plan?.regularCharges ?? [])
-      .filter((r) => r.state === "due")
+      .filter((r) => r.state === "due" && !r.coveredByBudget)
       .map((r) => ({ name: r.name, amount: r.amount, expected: r.date, late: r.late })),
     tight: plan?.tight
       ? {

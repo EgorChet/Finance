@@ -1,11 +1,11 @@
 /** Payslips: personal, so only Egor reads or changes them (Julia gets 403 even on reads). */
-import { Router } from "express";
+import { asyncRouter } from "../middleware/asyncRouter.js";
 import type { NextFunction, Request, Response } from "express";
 import multer from "multer";
 import type { AuthenticatedRequest } from "../auth.js";
 import { getPayslipPdf, importPayslipPdf, listPayslips, removePayslip } from "../services/payslips/payslipService.js";
 
-export const payslipsRouter = Router();
+export const payslipsRouter = asyncRouter();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
 
 export function ownerOnly(req: Request, res: Response, next: NextFunction): void {

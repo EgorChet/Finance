@@ -4,10 +4,12 @@
     <Transition name="tx-sheet">
       <div v-if="open" class="tx-sheet-backdrop sheet-editor-backdrop" @click.self="onCancel">
         <form
+          ref="panel"
           class="tx-sheet sheet-editor"
           role="dialog"
           aria-modal="true"
           :aria-label="tr(title)"
+          tabindex="-1"
           novalidate
           @submit.prevent="onSave"
         >
@@ -47,7 +49,8 @@
 
 <script setup lang="ts">
 import { t, tr } from "@/shared/i18n";
-import { onUnmounted, watch } from "vue";
+import { ref } from "vue";
+import { useDialog } from "@/shared/composables/useDialog";
 
 const props = withDefaults(
   defineProps<{
@@ -84,23 +87,6 @@ function onCancel() {
   if (!props.busy) emit("cancel");
 }
 
-function onKeydown(e: KeyboardEvent) {
-  if (e.key === "Escape") onCancel();
-}
-
-// Keep the page behind the sheet from scrolling while it is open.
-watch(
-  () => props.open,
-  (open) => {
-    document.documentElement.classList.toggle("sheet-editor-open", open);
-    if (open) window.addEventListener("keydown", onKeydown);
-    else window.removeEventListener("keydown", onKeydown);
-  },
-  { immediate: true },
-);
-
-onUnmounted(() => {
-  document.documentElement.classList.remove("sheet-editor-open");
-  window.removeEventListener("keydown", onKeydown);
-});
+const panel = ref<HTMLElement | null>(null);
+useDialog(() => props.open, panel, { onEscape: onCancel });
 </script>

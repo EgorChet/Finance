@@ -107,6 +107,8 @@ function dayDiff(a: string, b: string): number {
 export function statementRowMatchesExtraCharge(tx: Transaction, charge: ExtraCharge): boolean {
   if (isExtraChargeTransaction(tx)) return false;
   if (dayDiff(tx.date, charge.date) > 1) return false;
+  // A refund is not the purchase it refunds.
+  if (tx.charge_amount < 0 !== charge.charge_ils < 0) return false;
   const words = merchantWords(charge.merchant);
   const txWords = merchantWords(`${tx.merchant_he} ${tx.merchant_en ?? ""}`);
   if (![...words].some((w) => txWords.has(w))) return false;

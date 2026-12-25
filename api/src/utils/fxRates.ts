@@ -1,4 +1,5 @@
 /** Fetch currency→ILS from Frankfurter. Used only when the bank has not billed in ILS yet. */
+import { fetchExternal } from "./http.js";
 import type { Transaction } from "../types.js";
 import { readFxFallback, writeFxFallback } from "../storage/index.js";
 import { detectCurrency, isPendingCharge } from "./fx.js";
@@ -12,6 +13,11 @@ const txCache = new Map<string, number>();
 let dailyRates: Record<string, number> = {};
 let dailyUpdated = "";
 
+/** While the rate service gives nothing, ask again this often, not on every request. */
+const RETRY_MS = 10 * 60 * 1000;
+let dailyRetryAt = 0;
+const txRetryAt = new Map<string, number>();
+
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -24,7 +30,7 @@ async function fetchRate(currency: string, dateIso: string): Promise<number | nu
   const headers = { "User-Agent": "Finance/1.0 (fx-rates)" };
 
   try {
-    const v2 = await fetch(`${FRANKFURTER_V2}/${currency}/ILS/${dateIso}`, { headers });
+    const v2 = await fetchExternal(`${FRANKFURTER_V2}/${currency}/ILS/${dateIso}`, { headers });
     if (v2.ok) {
       const data = (await v2.json()) as { rate?: number };
       if (data.rate != null) return data.rate;
@@ -34,7 +40,7 @@ async function fetchRate(currency: string, dateIso: string): Promise<number | nu
   }
 
   try {
-    const v1 = await fetch(`${FRANKFURTER_V1}/${dateIso}?from=${currency}&to=ILS`, { headers });
+    const v1 = await fetchExternal(`${FRANKFURTER_V1}/${dateIso}?from=${currency}&to=ILS`, { headers });
     if (v1.ok) {
       const data = (await v1.json()) as { rates?: { ILS?: number } };
       if (data.rates?.ILS != null) return data.rates.ILS;
@@ -64,6 +70,7 @@ export async function ensureDailyFallback(): Promise<Record<string, number>> {
   if (dailyUpdated === today && Object.keys(dailyRates).length) {
     return dailyRates;
   }
+  if (Date.now() < dailyRetryAt) return dailyRates;
 
   const stored = await readFxFallback();
   if (stored.updated === today && Object.keys(stored.rates).length) {
@@ -74,20 +81,20 @@ export async function ensureDailyFallback(): Promise<Record<string, number>> {
 
   const fresh = await fetchTodayRates();
   if (Object.keys(fresh).length) {
-    await writeFxFallback({ updated: today, rates: fresh });
     dailyRates = fresh;
     dailyUpdated = today;
+    try {
+      await writeFxFallback({ updated: today, rates: fresh });
+    } catch (e) {
+      console.warn("FX rates: could not save the fallback", e);
+    }
     return dailyRates;
   }
 
-  if (Object.keys(stored.rates).length) {
-    dailyRates = stored.rates;
-    dailyUpdated = stored.updated;
-    return dailyRates;
-  }
-
-  dailyRates = { ILS: 1 };
-  dailyUpdated = today;
+  // Nothing new: go on with the last known rates and try again soon.
+  dailyRetryAt = Date.now() + RETRY_MS;
+  if (Object.keys(stored.rates).length) dailyRates = stored.rates;
+  else if (!Object.keys(dailyRates).length) dailyRates = { ILS: 1 };
   return dailyRates;
 }
 
@@ -123,13 +130,17 @@ export async function prefetchRatesForPending(transactions: Transaction[]): Prom
   await Promise.all(
     [...pairs.values()].map(async ({ currency, date }) => {
       const key = cacheKey(currency, date);
-      if (txCache.has(key)) return;
+      if (txCache.has(key) || Date.now() < (txRetryAt.get(key) ?? 0)) return;
       const rate = await fetchRate(currency, date);
-      txCache.set(key, rate ?? fallbackRate(currency));
+      // No rate: getRateToIls uses today's until the next try. Never keep that as the rate of the day.
+      if (rate != null) txCache.set(key, rate);
+      else txRetryAt.set(key, Date.now() + RETRY_MS);
     }),
   );
 }
 
 export function clearRateCache(): void {
   txCache.clear();
+  txRetryAt.clear();
+  dailyRetryAt = 0;
 }

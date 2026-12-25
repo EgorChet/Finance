@@ -3,9 +3,9 @@
     <div class="seg ks-seg" role="tablist" :aria-label="t('Period')">
       <button v-for="r in ranges" :key="r.key" type="button" role="tab" class="seg-btn" :class="{ 'seg-btn--on': range === r.key }" :aria-selected="range === r.key" @click="range = r.key">{{ r.label }}</button>
     </div>
-    <AppLoader v-if="loading" variant="card" title="Counting your savings" />
-    <p v-else-if="error" class="ks-error">{{ t("Price history is unavailable right now.") }}</p>
-    <template v-else-if="points.length > 1">
+    <AppLoader v-if="loading" variant="card" title="Loading price history" />
+    <p v-else-if="error || points.length < 2" class="ks-error">{{ t("Price history is unavailable right now.") }}</p>
+    <template v-else>
       <PriceChart :points="points" color="#49eacb" :label="t('Kaspa price')" :format="(v) => `$${v.toFixed(4)}`" :format-date="dateText" />
       <ul class="ks-facts">
         <li><span>{{ t("Change over the period") }}</span><strong :class="change < 0 ? 'is-down' : 'is-up'">{{ change < 0 ? "−" : "+" }}{{ Math.abs(change).toLocaleString(dateTag(), { maximumFractionDigits: 1 }) }}%</strong></li>
@@ -40,7 +40,7 @@ const ranges = computed(() => [
 ]);
 const cache = new Map<string, [number, number][]>();
 const points = ref<[number, number][]>([]);
-const loading = ref(false);
+const loading = ref(true);
 const error = ref(false);
 
 async function load() {
@@ -93,7 +93,7 @@ const dateText = (ms: number) =>
   gap: 0.75rem;
   min-height: 2.5rem;
   align-items: center;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid var(--border);
 }
 .ks-facts span {
   color: var(--text-muted);
@@ -102,10 +102,10 @@ const dateText = (ms: number) =>
   font-variant-numeric: tabular-nums;
 }
 .is-up {
-  color: #34d399;
+  color: var(--success);
 }
 .is-down {
-  color: #f87171;
+  color: var(--danger);
 }
 .ks-note,
 .ks-error {

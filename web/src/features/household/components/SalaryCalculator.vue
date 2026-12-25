@@ -113,17 +113,17 @@
           <div class="sal-rates">
             <label v-for="f in rateFields" :key="f.key" class="sheet-field">
               <span class="sheet-field__label">{{ t(f.label) }}</span>
-              <input v-model.number="state[f.key]" class="input" type="number" inputmode="decimal" step="0.01" min="0" max="30" />
+              <input v-model.number="state[f.key]" class="input" type="number" inputmode="decimal" step="0.01" min="0" max="30" @change="tidy(f.key, 30)" />
             </label>
           </div>
           <label class="sheet-field">
             <span class="sheet-field__label">{{ t("Credit points") }}</span>
-            <input v-model.number="state.creditPoints" class="input" type="number" inputmode="decimal" step="0.25" min="0" />
+            <input v-model.number="state.creditPoints" class="input" type="number" inputmode="decimal" step="0.25" min="0" max="20" @change="tidy('creditPoints', 20)" />
           </label>
           <p class="sal-sub">{{ t("Year to date (optional)") }}</p>
           <label class="sheet-field">
             <span class="sheet-field__label">{{ t("Months already paid this year") }}</span>
-            <input v-model.number="state.ytdMonths" class="input" type="number" inputmode="numeric" step="1" min="0" max="11" />
+            <input v-model.number="state.ytdMonths" class="input" type="number" inputmode="numeric" step="1" min="0" max="11" @change="tidy('ytdMonths', 11)" />
           </label>
           <SheetAmountInput v-model="state.ytdTaxable" label="Taxable income so far" />
           <SheetAmountInput
@@ -155,7 +155,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { dateTag, t } from "@/shared/i18n";
-import { fetchPayslips } from "@/shared/api/client";
+import { usePayslipsDataStore } from "@/features/money/stores/payslipsData";
 import { useAuthStore } from "@/shared/stores/auth";
 import SheetAmountInput from "@/shared/components/SheetAmountInput.vue";
 import BottomSheet from "@/shared/components/BottomSheet.vue";
@@ -254,26 +254,24 @@ watch(
   { deep: true },
 );
 
+/** A cleared, negative or absurd number goes back into range when the field is left. */
+function tidy(key: Exclude<keyof Saved, "mode">, max: number) {
+  const n = Number(state[key]);
+  state[key] = Number.isFinite(n) ? Math.min(max, Math.max(0, n)) : 0;
+}
+
 const auth = useAuthStore();
 const details = ref<HTMLDetailsElement | null>(null);
 // The details open read-only; the fields appear only after "Edit", so a stray tap cannot wipe a number.
 const editing = ref(false);
-const latest = ref<Payslip | null>(null);
-const filled = ref(false);
-let payslipsTried = false;
-
 // Your own payslips are private (Egor only); when they are there, the details can come from the latest one.
+// The Money tab has already loaded them, and this follows an upload or a removal by itself.
+const payslipsData = usePayslipsDataStore();
+const latest = computed<Payslip | null>(() => (auth.isDemo || !auth.canEditBudget ? null : (payslipsData.data?.payslips[0] ?? null)));
+const filled = ref(false);
 watch(
-  () => props.open,
-  async (open) => {
-    if (!open || payslipsTried || auth.isDemo || !auth.canEditBudget) return;
-    payslipsTried = true;
-    try {
-      latest.value = (await fetchPayslips(auth.token || undefined)).payslips[0] ?? null;
-    } catch {
-      latest.value = null;
-    }
-  },
+  () => latest.value?.id,
+  () => (filled.value = false),
 );
 
 const latestMonth = computed(() => {

@@ -1,8 +1,11 @@
 <template>
   <div class="rv">
-    
-
     <AppLoader v-if="loading" variant="card" :title="t('Loading queue')" :subtitle="t('Finding charges that still need a label')" />
+
+    <div v-else-if="loadError" class="find-empty">
+      <p>{{ loadError }}</p>
+      <button type="button" class="btn" @click="load({ force: true })">{{ t("Try again") }}</button>
+    </div>
 
     <template v-else>
       <section class="rv-hero" :class="{ 'rv-hero--done': !queue.length }">
@@ -149,6 +152,8 @@
       <p class="rv-field-label">{{ t("Category") }}</p>
       <CategoryPicker v-model="category" :options="categories" :suggestions="reviewSuggestions" />
 
+      <p v-if="saveError" class="tx-cat-error" role="alert">{{ saveError }}</p>
+
       <template #footer>
         <button type="button" class="btn" :disabled="confirming" @click="skip">{{ t("Skip") }}</button>
         <button
@@ -181,6 +186,8 @@ import { confirm as askConfirm } from "@/shared/composables/useConfirm";
 import type { ReviewQueueItem } from "@/shared/types";
 import { CATEGORY_PICKLIST } from "@/shared/categories";
 import { formatIls, formatIlsWhole, formatTransactionDate } from "@/shared/utils/format";
+import { friendlyError } from "@/shared/utils/friendlyError";
+import { showToast } from "@/shared/composables/useToast";
 
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false });
 
@@ -191,6 +198,8 @@ const reviewedCount = ref(0);
 const savedThisSession = ref(0);
 const loading = ref(false);
 const confirming = ref(false);
+const loadError = ref("");
+const saveError = ref("");
 const index = ref(0);
 const sheetOpen = ref(false);
 const english = ref("");
@@ -285,6 +294,7 @@ function useAiGuess() {
 async function loadSuggestionForCurrent() {
   const item = current.value;
   hints.value = null;
+  saveError.value = "";
   englishTouched.value = false;
   if (!item) {
     englishSuggestion.value = "";
@@ -348,11 +358,19 @@ async function load(options: { background?: boolean; force?: boolean } = {}) {
     void load({ background: true });
     return;
   }
+  const asked = JSON.stringify(opts);
+  const stillWanted = () => asked === JSON.stringify(reviewOptions());
   if (!options.background) loading.value = true;
+  loadError.value = "";
   try {
-    applyQueue(await reviewData.load(demo, token, opts, options));
+    const res = await reviewData.load(demo, token, opts, options);
+    // The filters changed, or a merchant is being labelled: don't move the list under the person.
+    if (!stillWanted() || (options.background && sheetOpen.value)) return;
+    applyQueue(res);
+  } catch (e) {
+    if (!options.background && stillWanted()) loadError.value = friendlyError(e);
   } finally {
-    if (!options.background) loading.value = false;
+    if (!options.background && stillWanted()) loading.value = false;
   }
 }
 
@@ -412,9 +430,12 @@ async function saveAllKnown() {
       bulkDone.value += 1;
       savedThisSession.value += 1;
       queue.value = queue.value.filter((q) => q.transaction.merchant_he !== item.transaction.merchant_he);
+      reviewData.forget(item.transaction.merchant_he);
     }
-    invalidateRulesDataCaches();
+  } catch (e) {
+    showToast(friendlyError(e));
   } finally {
+    invalidateRulesDataCaches();
     bulkSaving.value = false;
   }
 }
@@ -428,6 +449,7 @@ async function save() {
   }
   const hebrew = item.transaction.merchant_he;
   confirming.value = true;
+  saveError.value = "";
   try {
     const res = await confirmReview(
       {
@@ -445,8 +467,11 @@ async function save() {
     queue.value = onePerMerchant.value
       ? queue.value.filter((q) => q.transaction.merchant_he !== hebrew)
       : queue.value.filter((q) => q.key !== item.key);
+    reviewData.forget(hebrew);
     invalidateRulesDataCaches();
     advance();
+  } catch (e) {
+    saveError.value = friendlyError(e);
   } finally {
     confirming.value = false;
   }
@@ -460,12 +485,17 @@ async function reset() {
     tone: "danger",
   });
   if (!ok) return;
-  await resetReviewProgress(auth.token || undefined);
+  try {
+    await resetReviewProgress(auth.token || undefined);
+  } catch (e) {
+    showToast(friendlyError(e));
+    return;
+  }
   await load({ force: true });
 }
 
 watch([onePerMerchant, includeLabeled, includeReviewed], () => {
   void load({ force: true });
 });
-onMounted(load);
+onMounted(() => load());
 </script>

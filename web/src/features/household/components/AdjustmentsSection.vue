@@ -27,7 +27,7 @@
         {{ t("No split charges yet. Tap any charge in Spending and choose Split.") }}
       </p>
       <div v-else class="excluded-list">
-        <article v-for="row in entries" :key="row.key" class="excluded-card">
+        <article v-for="row in shown" :key="row.key" class="excluded-card">
           <div class="excluded-card-head">
             <span class="excluded-card-amount">
               {{ row.effective_amount != null ? formatIls(row.effective_amount) : "—" }}
@@ -41,7 +41,7 @@
               <span v-if="row.amount != null && row.reimbursement">
                 {{ t("{total} − {back} back", { total: formatIls(row.amount), back: formatIls(row.reimbursement) }) }}
               </span>
-              <span v-if="row.note"> · {{ row.note }}</span>
+              <span v-if="row.note"> · {{ tr(row.note) }}</span>
             </p>
             <button
               type="button"
@@ -53,6 +53,9 @@
             </button>
           </div>
         </article>
+        <button v-if="entries.length > SHOWN" type="button" class="more-pill" :class="{ 'more-pill--open': showAll }" @click="showAll = !showAll">
+          {{ showAll ? t("Show fewer") : t("Show all {n}", { n: entries.length }) }}
+        </button>
       </div>
       <p v-if="status" class="excluded-section-status">{{ status }}</p>
     </template>
@@ -61,10 +64,10 @@
 </template>
 
 <script setup lang="ts">
-import { t } from "@/shared/i18n";
+import { t, tr } from "@/shared/i18n";
 import { merchantDisplayName } from "@/shared/utils/merchantNames";
 import { friendlyError } from "@/shared/utils/friendlyError";
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import { removeAdjustment } from "@/shared/api/client";
 import AppLoader from "@/shared/components/AppLoader.vue";
@@ -74,6 +77,7 @@ import { invalidateSpendingDataCaches } from "@/shared/stores/invalidateCaches";
 import type { AdjustmentItem } from "@/shared/types";
 import { formatIls, formatTransactionDate } from "@/shared/utils/format";
 
+const emit = defineEmits<{ changed: [] }>();
 const auth = useAuthStore();
 // Rarely used: collapsed by default, opened when linked to directly (#splits).
 const open = ref(useRoute().hash === "#splits");
@@ -82,6 +86,9 @@ const loading = ref(true);
 const error = ref("");
 const status = ref("");
 const entries = ref<AdjustmentItem[]>([]);
+const SHOWN = 6;
+const showAll = ref(false);
+const shown = computed(() => (showAll.value ? entries.value : entries.value.slice(0, SHOWN)));
 const removingKey = ref<string | null>(null);
 
 function merchantLabel(row: AdjustmentItem): string {
@@ -134,6 +141,7 @@ async function remove(row: AdjustmentItem) {
     entries.value = entries.value.filter((e) => e.key !== row.key);
     adjustmentsData.invalidate();
     invalidateSpendingDataCaches();
+    emit("changed");
     status.value = t("Split removed — totals will update on Overview.");
   } catch (e) {
     status.value = friendlyError(e);

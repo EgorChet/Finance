@@ -9,6 +9,7 @@ import type {
 import { readExclusions, readFixedCharges, readRules, writeExclusions } from "../storage/index.js";
 import { rebuildReportSummaries } from "./fixedCharges.js";
 import { normalizeReviewKey, suggestEnglish } from "./reviewService.js";
+import { withLock } from "../utils/locks.js";
 
 let cachedKeys: Set<string> | null = null;
 let cachedEntries: ExcludedEntry[] | null = null;
@@ -120,52 +121,56 @@ export async function listExclusions(): Promise<ExcludedItemView[]> {
   return (cachedEntries || []).map((entry) => enrichExclusion(entry, ctx.rules, ctx.fixedChargeNames));
 }
 
-export async function addExclusion(key: string, note?: string): Promise<ExcludedItemView> {
-  const normalized = normalizeReviewKey(key.trim());
-  if (!normalized) throw new Error("Invalid exclusion key");
+export function addExclusion(key: string, note?: string): Promise<ExcludedItemView> {
+  return withLock("exclusions", async () => {
+    const normalized = normalizeReviewKey(key.trim());
+    if (!normalized) throw new Error("Invalid exclusion key");
 
-  const user = await readExclusions();
-  const restored = new Set((user.restored_keys || []).map(normalizeReviewKey));
-  restored.delete(normalized);
+    const user = await readExclusions();
+    const restored = new Set((user.restored_keys || []).map(normalizeReviewKey));
+    restored.delete(normalized);
 
-  const entries = (user.entries || []).filter((e) => normalizeReviewKey(e.key) !== normalized);
-  entries.push({
-    key: normalized,
-    note: note?.trim() || undefined,
-    added_at: new Date().toISOString(),
-    source: "user",
+    const entries = (user.entries || []).filter((e) => normalizeReviewKey(e.key) !== normalized);
+    entries.push({
+      key: normalized,
+      note: note?.trim() || undefined,
+      added_at: new Date().toISOString(),
+      source: "user",
+    });
+
+    await writeExclusions({
+      ...user,
+      entries,
+      restored_keys: [...restored],
+    });
+    await refreshExclusionsCache();
+
+    const entry = cachedEntries?.find((e) => e.key === normalized);
+    const ctx = await exclusionEnrichmentContext();
+    return enrichExclusion(
+      entry || { key: normalized, note: note?.trim(), added_at: new Date().toISOString(), source: "user" },
+      ctx.rules,
+      ctx.fixedChargeNames,
+    );
   });
-
-  await writeExclusions({
-    ...user,
-    entries,
-    restored_keys: [...restored],
-  });
-  await refreshExclusionsCache();
-
-  const entry = cachedEntries?.find((e) => e.key === normalized);
-  const ctx = await exclusionEnrichmentContext();
-  return enrichExclusion(
-    entry || { key: normalized, note: note?.trim(), added_at: new Date().toISOString(), source: "user" },
-    ctx.rules,
-    ctx.fixedChargeNames,
-  );
 }
 
-export async function removeExclusion(key: string): Promise<void> {
-  const normalized = normalizeReviewKey(key.trim());
-  if (!normalized) throw new Error("Invalid exclusion key");
+export function removeExclusion(key: string): Promise<void> {
+  return withLock("exclusions", async () => {
+    const normalized = normalizeReviewKey(key.trim());
+    if (!normalized) throw new Error("Invalid exclusion key");
 
-  const user = await readExclusions();
-  const restored = new Set((user.restored_keys || []).map(normalizeReviewKey));
-  restored.add(normalized);
+    const user = await readExclusions();
+    const restored = new Set((user.restored_keys || []).map(normalizeReviewKey));
+    restored.add(normalized);
 
-  const entries = (user.entries || []).filter((e) => normalizeReviewKey(e.key) !== normalized);
+    const entries = (user.entries || []).filter((e) => normalizeReviewKey(e.key) !== normalized);
 
-  await writeExclusions({
-    ...user,
-    entries,
-    restored_keys: [...restored],
+    await writeExclusions({
+      ...user,
+      entries,
+      restored_keys: [...restored],
+    });
+    await refreshExclusionsCache();
   });
-  await refreshExclusionsCache();
 }

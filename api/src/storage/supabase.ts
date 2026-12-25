@@ -28,8 +28,13 @@ export function supabaseConfigured(): boolean {
   return Boolean(SUPABASE_URL && SUPABASE_KEY);
 }
 
+/** Long enough for a slow database, short enough that a stuck connection never hangs a request. */
+const DB_TIMEOUT_MS = 30_000;
+const FILE_TIMEOUT_MS = 60_000;
+
 async function supabaseFetch(path: string, init?: RequestInit): Promise<Response> {
   return fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    signal: AbortSignal.timeout(DB_TIMEOUT_MS),
     ...init,
     headers: {
       apikey: SUPABASE_KEY,
@@ -41,12 +46,46 @@ async function supabaseFetch(path: string, init?: RequestInit): Promise<Response
   });
 }
 
+/**
+ * One app_state row, or undefined when there is no such row yet.
+ * A failed read throws. It must never look like an empty store: the next save would then
+ * overwrite everything with just the new entry, and screens would show wrong totals.
+ */
+async function readState<T>(id: string): Promise<T | undefined> {
+  const res = await supabaseFetch(`app_state?id=eq.${id}&select=data`);
+  if (!res.ok) throw new Error(`Supabase read failed (${res.status}): ${id}`);
+  const rows = (await res.json()) as { data: T }[];
+  return rows[0]?.data ?? undefined;
+}
+
+/** Price and rate caches only: they can be fetched again, so a failed read counts as "nothing cached". */
+async function readCacheState<T>(id: string): Promise<T | undefined> {
+  try {
+    return await readState<T>(id);
+  } catch (e) {
+    console.warn(e instanceof Error ? e.message : `Supabase read failed: ${id}`);
+    return undefined;
+  }
+}
+
+async function writeState(id: string, data: unknown): Promise<void> {
+  const res = await supabaseFetch("app_state", {
+    method: "POST",
+    headers: { Prefer: "resolution=merge-duplicates" },
+    body: JSON.stringify({ id, data }),
+  });
+  if (!res.ok) await failed("write", res);
+}
+
+/** The database's own answer goes to the log only; the message may be shown in the app. */
+async function failed(what: string, res: Response): Promise<never> {
+  console.error(`Supabase ${what} failed (${res.status}):`, (await res.text()).slice(0, 500));
+  throw new Error(`Supabase ${what} failed (${res.status})`);
+}
+
 export async function readStatements(): Promise<StatementsData> {
   if (!supabaseConfigured()) return local.readStatements();
-  const res = await supabaseFetch("app_state?id=eq.statements&select=data");
-  if (!res.ok) return { statements: {}, updated_at: null };
-  const rows = (await res.json()) as { data: StatementsData }[];
-  return rows[0]?.data || { statements: {}, updated_at: null };
+  return (await readState<StatementsData>("statements")) || { statements: {}, updated_at: null };
 }
 
 export async function writeStatements(data: StatementsData): Promise<void> {
@@ -55,23 +94,12 @@ export async function writeStatements(data: StatementsData): Promise<void> {
     return;
   }
   data.updated_at = new Date().toISOString();
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "statements", data }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("statements", data);
 }
 
 export async function readRules(): Promise<MerchantRules> {
   if (!supabaseConfigured()) return local.readRules();
-  const res = await supabaseFetch("app_state?id=eq.rules&select=data");
-  if (!res.ok) return {};
-  const rows = (await res.json()) as { data: MerchantRules }[];
-  return rows[0]?.data || {};
+  return (await readState<MerchantRules>("rules")) || {};
 }
 
 export async function writeRules(rules: MerchantRules): Promise<void> {
@@ -79,23 +107,12 @@ export async function writeRules(rules: MerchantRules): Promise<void> {
     await local.writeRules(rules);
     return;
   }
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "rules", data: rules }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("rules", rules);
 }
 
 export async function readReviewProgress(): Promise<ReviewProgressData> {
   if (!supabaseConfigured()) return local.readReviewProgress();
-  const res = await supabaseFetch("app_state?id=eq.review&select=data");
-  if (!res.ok) return { reviewed_transactions: [] };
-  const rows = (await res.json()) as { data: ReviewProgressData }[];
-  return rows[0]?.data || { reviewed_transactions: [] };
+  return (await readState<ReviewProgressData>("review")) || { reviewed_transactions: [] };
 }
 
 export async function writeReviewProgress(data: ReviewProgressData): Promise<void> {
@@ -103,23 +120,12 @@ export async function writeReviewProgress(data: ReviewProgressData): Promise<voi
     await local.writeReviewProgress(data);
     return;
   }
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "review", data }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("review", data);
 }
 
 export async function readExclusions(): Promise<ExclusionsData> {
   if (!supabaseConfigured()) return local.readExclusions();
-  const res = await supabaseFetch("app_state?id=eq.exclusions&select=data");
-  if (!res.ok) return { entries: [], restored_keys: [], updated_at: null };
-  const rows = (await res.json()) as { data: ExclusionsData }[];
-  const data = rows[0]?.data;
+  const data = await readState<ExclusionsData>("exclusions");
   return {
     entries: data?.entries || [],
     restored_keys: data?.restored_keys || [],
@@ -133,23 +139,12 @@ export async function writeExclusions(data: ExclusionsData): Promise<void> {
     return;
   }
   data.updated_at = new Date().toISOString();
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "exclusions", data }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("exclusions", data);
 }
 
 export async function readAdjustments(): Promise<AdjustmentsData> {
   if (!supabaseConfigured()) return local.readAdjustments();
-  const res = await supabaseFetch("app_state?id=eq.adjustments&select=data");
-  if (!res.ok) return { entries: [], updated_at: null };
-  const rows = (await res.json()) as { data: AdjustmentsData }[];
-  const data = rows[0]?.data;
+  const data = await readState<AdjustmentsData>("adjustments");
   return {
     entries: data?.entries || [],
     updated_at: data?.updated_at ?? null,
@@ -162,23 +157,12 @@ export async function writeAdjustments(data: AdjustmentsData): Promise<void> {
     return;
   }
   data.updated_at = new Date().toISOString();
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "adjustments", data }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("adjustments", data);
 }
 
 export async function readFixedCharges(): Promise<FixedChargesData> {
   if (!supabaseConfigured()) return local.readFixedCharges();
-  const res = await supabaseFetch("app_state?id=eq.fixed_charges&select=data");
-  if (!res.ok) return { charges: [], updated_at: null };
-  const rows = (await res.json()) as { data: FixedChargesData }[];
-  const data = rows[0]?.data;
+  const data = await readState<FixedChargesData>("fixed_charges");
   return { charges: data?.charges || [], updated_at: data?.updated_at ?? null };
 }
 
@@ -188,24 +172,13 @@ export async function writeFixedCharges(data: FixedChargesData): Promise<void> {
     return;
   }
   data.updated_at = new Date().toISOString();
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "fixed_charges", data }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("fixed_charges", data);
 }
 
-/** Notes on single charges (app_state id "charge_notes"). A failed read throws, so a write never wipes the list. */
+/** Notes on single charges (app_state id "charge_notes"). */
 export async function readChargeNotes(): Promise<ChargeNotesData> {
   if (!supabaseConfigured()) return local.readChargeNotes();
-  const res = await supabaseFetch("app_state?id=eq.charge_notes&select=data");
-  if (!res.ok) throw new Error(`Supabase read failed (${res.status})`);
-  const rows = (await res.json()) as { data: ChargeNotesData }[];
-  const data = rows[0]?.data;
+  const data = await readState<ChargeNotesData>("charge_notes");
   return { entries: data?.entries || [], updated_at: data?.updated_at ?? null };
 }
 
@@ -215,24 +188,13 @@ export async function writeChargeNotes(data: ChargeNotesData): Promise<void> {
     return;
   }
   data.updated_at = new Date().toISOString();
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "charge_notes", data }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("charge_notes", data);
 }
 
-/** Charges from a second card (app_state id "extra_charges"). A failed read throws, so a write never wipes the list. */
+/** Charges from a second card (app_state id "extra_charges"). */
 export async function readExtraCharges(): Promise<ExtraChargesData> {
   if (!supabaseConfigured()) return local.readExtraCharges();
-  const res = await supabaseFetch("app_state?id=eq.extra_charges&select=data");
-  if (!res.ok) throw new Error(`Supabase read failed (${res.status})`);
-  const rows = (await res.json()) as { data: ExtraChargesData }[];
-  const data = rows[0]?.data;
+  const data = await readState<ExtraChargesData>("extra_charges");
   return { charges: data?.charges || [], updated_at: data?.updated_at ?? null };
 }
 
@@ -242,24 +204,13 @@ export async function writeExtraCharges(data: ExtraChargesData): Promise<void> {
     return;
   }
   data.updated_at = new Date().toISOString();
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "extra_charges", data }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("extra_charges", data);
 }
 
-/** Trips (app_state id "trips"). A failed read throws, so a write never wipes the list. */
+/** Trips (app_state id "trips"). */
 export async function readTrips(): Promise<TripsData> {
   if (!supabaseConfigured()) return local.readTrips();
-  const res = await supabaseFetch("app_state?id=eq.trips&select=data");
-  if (!res.ok) throw new Error(`Supabase read failed (${res.status})`);
-  const rows = (await res.json()) as { data: TripsData }[];
-  const data = rows[0]?.data;
+  const data = await readState<TripsData>("trips");
   return { trips: data?.trips || [], updated_at: data?.updated_at ?? null };
 }
 
@@ -269,23 +220,12 @@ export async function writeTrips(data: TripsData): Promise<void> {
     return;
   }
   data.updated_at = new Date().toISOString();
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "trips", data }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("trips", data);
 }
 
 export async function readLivingBudget(): Promise<LivingBudgetData> {
   if (!supabaseConfigured()) return local.readLivingBudget();
-  const res = await supabaseFetch("app_state?id=eq.living_budget&select=data");
-  if (!res.ok) return { segments: [], month_topups: [], updated_at: null };
-  const rows = (await res.json()) as { data: LivingBudgetData }[];
-  const data = rows[0]?.data;
+  const data = await readState<LivingBudgetData>("living_budget");
   return {
     segments: data?.segments || [],
     month_topups: data?.month_topups || [],
@@ -300,23 +240,12 @@ export async function writeLivingBudget(data: LivingBudgetData): Promise<void> {
     return;
   }
   data.updated_at = new Date().toISOString();
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "living_budget", data }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("living_budget", data);
 }
 
 export async function readFxFallback(): Promise<FxFallbackData> {
   if (!supabaseConfigured()) return local.readFxFallback();
-  const res = await supabaseFetch("app_state?id=eq.fx_fallback&select=data");
-  if (!res.ok) return { updated: "", rates: {} };
-  const rows = (await res.json()) as { data: FxFallbackData }[];
-  const data = rows[0]?.data;
+  const data = await readCacheState<FxFallbackData>("fx_fallback");
   return { updated: data?.updated ?? "", rates: data?.rates ?? {} };
 }
 
@@ -325,23 +254,12 @@ export async function writeFxFallback(data: FxFallbackData): Promise<void> {
     await local.writeFxFallback(data);
     return;
   }
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "fx_fallback", data }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("fx_fallback", data);
 }
 
 export async function readKaspaPriceCache(): Promise<KaspaPriceCache> {
   if (!supabaseConfigured()) return local.readKaspaPriceCache();
-  const res = await supabaseFetch("app_state?id=eq.kaspa_price&select=data");
-  if (!res.ok) return { updated_at: "", price_usdt: 0 };
-  const rows = (await res.json()) as { data: KaspaPriceCache }[];
-  const data = rows[0]?.data;
+  const data = await readCacheState<KaspaPriceCache>("kaspa_price");
   return {
     updated_at: data?.updated_at ?? "",
     price_usdt: data?.price_usdt ?? 0,
@@ -354,23 +272,12 @@ export async function writeKaspaPriceCache(data: KaspaPriceCache): Promise<void>
     await local.writeKaspaPriceCache(data);
     return;
   }
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "kaspa_price", data }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("kaspa_price", data);
 }
 
 export async function readInvestments(): Promise<InvestmentsData> {
   if (!supabaseConfigured()) return local.readInvestments();
-  const res = await supabaseFetch("app_state?id=eq.investments&select=data");
-  if (!res.ok) return {};
-  const rows = (await res.json()) as { data: InvestmentsData }[];
-  return rows[0]?.data ?? {};
+  return (await readState<InvestmentsData>("investments")) ?? {};
 }
 
 export async function writeInvestments(data: InvestmentsData): Promise<void> {
@@ -378,23 +285,12 @@ export async function writeInvestments(data: InvestmentsData): Promise<void> {
     await local.writeInvestments(data);
     return;
   }
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "investments", data }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("investments", data);
 }
 
 export async function readFxcnPriceCache(): Promise<FxcnPriceCache> {
   if (!supabaseConfigured()) return local.readFxcnPriceCache();
-  const res = await supabaseFetch("app_state?id=eq.fxcn_price&select=data");
-  if (!res.ok) return { updated_at: "", nav_usd: 0 };
-  const rows = (await res.json()) as { data: FxcnPriceCache }[];
-  const data = rows[0]?.data;
+  const data = await readCacheState<FxcnPriceCache>("fxcn_price");
   return {
     updated_at: data?.updated_at ?? "",
     nav_usd: data?.nav_usd ?? 0,
@@ -407,23 +303,12 @@ export async function writeFxcnPriceCache(data: FxcnPriceCache): Promise<void> {
     await local.writeFxcnPriceCache(data);
     return;
   }
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "fxcn_price", data }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("fxcn_price", data);
 }
 
 export async function readUploadJobs(): Promise<local.UploadJobsData> {
   if (!supabaseConfigured()) return local.readUploadJobs();
-  const res = await supabaseFetch("app_state?id=eq.upload_jobs&select=data");
-  if (!res.ok) return { jobs: {} };
-  const rows = (await res.json()) as { data: local.UploadJobsData }[];
-  return { jobs: rows[0]?.data?.jobs || {} };
+  return { jobs: (await readState<local.UploadJobsData>("upload_jobs"))?.jobs || {} };
 }
 
 export async function writeUploadJobs(data: local.UploadJobsData): Promise<void> {
@@ -431,15 +316,7 @@ export async function writeUploadJobs(data: local.UploadJobsData): Promise<void>
     await local.writeUploadJobs(data);
     return;
   }
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "upload_jobs", data }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("upload_jobs", data);
 }
 
 export {
@@ -450,10 +327,7 @@ export {
 
 export async function readPaceSettings(): Promise<unknown> {
   if (!supabaseConfigured()) return local.readPaceSettings();
-  const res = await supabaseFetch("app_state?id=eq.pace_settings&select=data");
-  if (!res.ok) return null;
-  const rows = (await res.json()) as { data: unknown }[];
-  return rows[0]?.data ?? null;
+  return (await readState<unknown>("pace_settings")) ?? null;
 }
 
 export async function writePaceSettings(data: Record<string, unknown>): Promise<void> {
@@ -461,24 +335,13 @@ export async function writePaceSettings(data: Record<string, unknown>): Promise<
     await local.writePaceSettings(data);
     return;
   }
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "pace_settings", data }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("pace_settings", data);
 }
 
 /** Totoshka's guesses for merchants waiting in Review (app_state id "label_suggestions"). */
 export async function readLabelSuggestions(): Promise<unknown> {
   if (!supabaseConfigured()) return local.readLabelSuggestions();
-  const res = await supabaseFetch("app_state?id=eq.label_suggestions&select=data");
-  if (!res.ok) return null;
-  const rows = (await res.json()) as { data: unknown }[];
-  return rows[0]?.data ?? null;
+  return (await readState<unknown>("label_suggestions")) ?? null;
 }
 
 export async function writeLabelSuggestions(data: Record<string, unknown>): Promise<void> {
@@ -486,24 +349,13 @@ export async function writeLabelSuggestions(data: Record<string, unknown>): Prom
     await local.writeLabelSuggestions(data);
     return;
   }
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "label_suggestions", data }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("label_suggestions", data);
 }
 
 /** Regular charges switched off / amounts fixed under Budget (app_state id "regular_charges"). */
 export async function readRegularCharges(): Promise<unknown> {
   if (!supabaseConfigured()) return local.readRegularCharges();
-  const res = await supabaseFetch("app_state?id=eq.regular_charges&select=data");
-  if (!res.ok) return null;
-  const rows = (await res.json()) as { data: unknown }[];
-  return rows[0]?.data ?? null;
+  return (await readState<unknown>("regular_charges")) ?? null;
 }
 
 export async function writeRegularCharges(data: Record<string, unknown>): Promise<void> {
@@ -511,25 +363,14 @@ export async function writeRegularCharges(data: Record<string, unknown>): Promis
     await local.writeRegularCharges(data);
     return;
   }
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "regular_charges", data }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("regular_charges", data);
 }
 
 // ── Payslips: parsed data in app_state, original PDFs in a private storage bucket ─────────────
 
 export async function readPayslips(): Promise<PayslipsData> {
   if (!supabaseConfigured()) return local.readPayslips();
-  const res = await supabaseFetch("app_state?id=eq.payslips&select=data");
-  if (!res.ok) throw new Error(`Supabase read failed (${res.status})`);
-  const rows = (await res.json()) as { data: PayslipsData }[];
-  return rows[0]?.data || { payslips: {}, updated_at: null };
+  return (await readState<PayslipsData>("payslips")) || { payslips: {}, updated_at: null };
 }
 
 export async function writePayslips(data: PayslipsData): Promise<void> {
@@ -538,15 +379,7 @@ export async function writePayslips(data: PayslipsData): Promise<void> {
     return;
   }
   data.updated_at = new Date().toISOString();
-  const res = await supabaseFetch("app_state", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify({ id: "payslips", data }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Supabase write failed (${res.status}): ${text}`);
-  }
+  await writeState("payslips", data);
 }
 
 const PAYSLIP_BUCKET = "payslips";
@@ -558,8 +391,10 @@ function storageHeaders(extra: Record<string, string> = {}): Record<string, stri
 
 /** The bucket is private: nothing in it is reachable without the service key. Created on first use. */
 function ensurePayslipBucket(): Promise<void> {
-  bucketReady ??= (async () => {
+  if (bucketReady) return bucketReady;
+  const attempt = (async () => {
     const res = await fetch(`${SUPABASE_URL}/storage/v1/bucket`, {
+      signal: AbortSignal.timeout(DB_TIMEOUT_MS),
       method: "POST",
       headers: storageHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ id: PAYSLIP_BUCKET, name: PAYSLIP_BUCKET, public: false }),
@@ -567,10 +402,15 @@ function ensurePayslipBucket(): Promise<void> {
     if (res.ok) return;
     const text = await res.text();
     if (res.status === 409 || /already exists|duplicate/i.test(text)) return;
-    bucketReady = null;
-    throw new Error(`Supabase bucket create failed (${res.status}): ${text}`);
+    console.error(`Supabase bucket create failed (${res.status}):`, text.slice(0, 500));
+    throw new Error(`Supabase bucket create failed (${res.status})`);
   })();
-  return bucketReady;
+  bucketReady = attempt;
+  // A failed attempt (refused, or no connection) is not remembered: the next upload tries again.
+  attempt.catch(() => {
+    if (bucketReady === attempt) bucketReady = null;
+  });
+  return attempt;
 }
 
 function safeKey(key: string): string {
@@ -582,16 +422,18 @@ export async function savePayslipPdf(key: string, bytes: Buffer): Promise<void> 
   if (!supabaseConfigured()) return local.savePayslipPdf(key, bytes);
   await ensurePayslipBucket();
   const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${PAYSLIP_BUCKET}/${safeKey(key)}`, {
+    signal: AbortSignal.timeout(FILE_TIMEOUT_MS),
     method: "POST",
     headers: storageHeaders({ "Content-Type": "application/pdf", "x-upsert": "true" }),
     body: new Uint8Array(bytes),
   });
-  if (!res.ok) throw new Error(`Supabase file upload failed (${res.status}): ${await res.text()}`);
+  if (!res.ok) await failed("file upload", res);
 }
 
 export async function readPayslipPdf(key: string): Promise<Buffer | null> {
   if (!supabaseConfigured()) return local.readPayslipPdf(key);
   const res = await fetch(`${SUPABASE_URL}/storage/v1/object/authenticated/${PAYSLIP_BUCKET}/${safeKey(key)}`, {
+    signal: AbortSignal.timeout(FILE_TIMEOUT_MS),
     headers: storageHeaders(),
   });
   if (res.status === 404 || res.status === 400) return null;
@@ -602,6 +444,7 @@ export async function readPayslipPdf(key: string): Promise<Buffer | null> {
 export async function deletePayslipPdf(key: string): Promise<void> {
   if (!supabaseConfigured()) return local.deletePayslipPdf(key);
   const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${PAYSLIP_BUCKET}/${safeKey(key)}`, {
+    signal: AbortSignal.timeout(FILE_TIMEOUT_MS),
     method: "DELETE",
     headers: storageHeaders(),
   });

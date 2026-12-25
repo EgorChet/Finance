@@ -278,6 +278,9 @@ export function analyzerNotReadyMessage(): string {
   );
 }
 
+export const ANALYZER_WAKING_MESSAGE =
+  "Analyzer is waking up (Render free tier). Wait ~30 seconds and try again.";
+
 /** True for cold-start / connectivity failures and retryable analyzer gateway errors. */
 export function isAnalyzerConnectivityError(message: string): boolean {
   return (

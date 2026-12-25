@@ -84,6 +84,7 @@
 import DemoBanner from "@/shared/components/DemoBanner.vue";
 import { catName, dateTag, t, tr } from "@/shared/i18n";
 import { friendlyError } from "@/shared/utils/friendlyError";
+import { showToast } from "@/shared/composables/useToast";
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { fetchReport } from "@/shared/api/client";
@@ -294,9 +295,9 @@ const needsEstimate = computed(
 );
 
 function onEstimateSaved(message: string) {
+  showToast(message);
   invalidateAllDataCaches();
   void loadSpending({ force: true });
-  void message;
 }
 
 /** Things to act on: merchants to label and charges coming up this cycle. */
@@ -475,10 +476,11 @@ async function loadSpending(options: { background?: boolean; force?: boolean } =
   if (cached) {
     try {
       await applySpendingBundle(cached);
-      spendingLoading.value = false;
       void loadSpending({ background: true });
     } catch (e) {
       spendingError.value = friendlyError(e);
+    } finally {
+      spendingLoading.value = false;
     }
     return;
   }
@@ -518,3 +520,11 @@ function goSignIn() {
   void goToSignIn(router);
 }
 </script>
+
+<style scoped>
+/* The title is the question itself ("…: a regular bill?"), so it wraps instead of being cut off. */
+.today-link .bx-row-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+</style>

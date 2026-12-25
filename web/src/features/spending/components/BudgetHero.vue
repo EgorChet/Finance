@@ -65,8 +65,9 @@
         <path v-if="gapOverArea" :d="gapOverArea" class="bh-chart-gap bh-chart-gap--over" />
         <path :d="planPath" class="bh-chart-plan" />
         <path v-if="actualPath" :d="actualPath" class="bh-chart-actual" />
-        <circle v-if="todayPoint" :cx="todayPoint.x" :cy="todayPoint.y" r="3.5" class="bh-chart-dot" />
       </svg>
+      <!-- Outside the stretched drawing, so it stays round at every width. -->
+      <span v-if="todayPoint" class="bh-today-dot" aria-hidden="true" :style="{ left: `${(todayPoint.x / W) * 100}%`, top: `${(todayPoint.y / H) * 100}%` }" />
       <span
         v-if="todayPoint && gapLabel"
         class="bh-gap-label"
@@ -91,7 +92,7 @@
         type="button"
         class="bh-zoom"
         @click.stop="zoomed = !zoomed"
-        @keydown.enter.stop
+        @keydown.stop
       >
         {{ zoomed ? t("Whole cycle") : t("Zoom in") }}
       </button>
@@ -178,7 +179,7 @@
             </li>
             <template v-if="extrasOpen">
               <li v-for="(e, i) in extras" :key="i" class="bh-rows-sub">
-                <span>+ {{ e.note || t("Extra") }}</span><span>{{ whole(e.extra) }}</span>
+                <span>+ {{ tr(e.note) || t("Extra") }}</span><span>{{ whole(e.extra) }}</span>
               </li>
             </template>
           </template>
@@ -402,6 +403,11 @@ const explanation = computed(() => {
   if (p.moneyLeft < 0) return t("You've spent {amount} more than this cycle's budget.", { amount: whole(-p.moneyLeft) });
   if (p.daysLeft === 0) return t("The cycle is over with {amount} left.", { amount: whole(p.moneyLeft) });
   if (p.tone === "good") {
+    // Green only because today's money is already spent: "spend as usual" would promise more than there is.
+    if (p.flexLeft < 1) return t("Everyday money is spent exactly on plan: nothing is left until the cycle ends.");
+    if (p.perDayLeft < p.planPerDayAhead) {
+      return t("You're on plan, but there is no spare: {left} is left until the cycle ends.", { left: whole(p.flexLeft) });
+    }
     return t("Keep spending like you usually do. You have {have} a day; you usually need {need}.", { have: whole(p.perDayLeft), need: whole(p.planPerDayAhead) });
   }
   return t("To finish within budget, keep to {have} a day — you usually spend {need}.", { have: whole(p.perDayLeft), need: whole(p.planPerDayAhead) });
@@ -549,3 +555,23 @@ onUnmounted(() => {
   if (sheetOpen.value) document.body.style.overflow = "";
 });
 </script>
+
+<style scoped>
+.bh-today-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--bh-tone);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+/* Small iPhones: the chip has about 115 px, so a slightly smaller type keeps "N more bills" whole. */
+@media (max-width: 400px) {
+  .bh-chips .bh-chip {
+    padding-inline: 0.45rem;
+    font-size: 0.68rem;
+  }
+}
+</style>

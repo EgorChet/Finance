@@ -11,6 +11,7 @@ import { rebuildReportSummaries } from "./fixedCharges.js";
 import { parseExclusionKey } from "./exclusions.js";
 import { normalizeReviewKey, suggestEnglish } from "./reviewService.js";
 import { transactionKey } from "./exclusions.js";
+import { withLock } from "../utils/locks.js";
 
 let cachedByKey: Map<string, AdjustmentEntry> | null = null;
 
@@ -150,70 +151,76 @@ export async function listAdjustments(): Promise<AdjustmentItemView[]> {
   );
 }
 
-export async function upsertAdjustment(
+export function upsertAdjustment(
   key: string,
   reimbursement: number,
   note?: string,
 ): Promise<AdjustmentItemView> {
-  const normalized = normalizeReviewKey(key.trim());
-  if (!normalized) throw new Error("Invalid adjustment key");
+  return withLock("adjustments", async () => {
+    const normalized = normalizeReviewKey(key.trim());
+    if (!normalized) throw new Error("Invalid adjustment key");
 
-  const amount = roundMoney(reimbursement);
-  if (!Number.isFinite(amount) || amount <= 0) throw new Error("Reimbursement must be greater than zero");
+    const amount = roundMoney(reimbursement);
+    if (!Number.isFinite(amount) || amount <= 0) throw new Error("Reimbursement must be greater than zero");
 
-  const user = await readAdjustments();
-  const previous = (user.entries || []).find((e) => normalizeReviewKey(e.key) === normalized);
-  const entries = (user.entries || []).filter((e) => normalizeReviewKey(e.key) !== normalized);
-  entries.push({
-    key: normalized,
-    reimbursement: amount,
-    ...(previous?.category ? { category: previous.category } : {}),
-    note: note?.trim() || undefined,
-    added_at: new Date().toISOString(),
+    const user = await readAdjustments();
+    const previous = (user.entries || []).find((e) => normalizeReviewKey(e.key) === normalized);
+    const entries = (user.entries || []).filter((e) => normalizeReviewKey(e.key) !== normalized);
+    entries.push({
+      key: normalized,
+      reimbursement: amount,
+      ...(previous?.category ? { category: previous.category } : {}),
+      note: note?.trim() || undefined,
+      added_at: new Date().toISOString(),
+    });
+
+    await writeAdjustments({ ...user, entries });
+    await refreshAdjustmentsCache();
+
+    const entry = loadAdjustments().get(normalized);
+    const ctx = await adjustmentEnrichmentContext();
+    return enrichAdjustment(
+      entry || { key: normalized, reimbursement: amount, note: note?.trim(), added_at: new Date().toISOString() },
+      ctx.rules,
+      ctx.fixedChargeNames,
+    );
   });
-
-  await writeAdjustments({ ...user, entries });
-  await refreshAdjustmentsCache();
-
-  const entry = loadAdjustments().get(normalized);
-  const ctx = await adjustmentEnrichmentContext();
-  return enrichAdjustment(
-    entry || { key: normalized, reimbursement: amount, note: note?.trim(), added_at: new Date().toISOString() },
-    ctx.rules,
-    ctx.fixedChargeNames,
-  );
 }
 
 /** Set (or clear with null) the category of one charge, keeping any split on it. */
-export async function setChargeCategory(key: string, category: string | null): Promise<void> {
-  const normalized = normalizeReviewKey(key.trim());
-  if (!normalized) throw new Error("Invalid adjustment key");
-  const cat = category?.trim() || "";
-  if (cat.length > 60) throw new Error("Category name too long");
+export function setChargeCategory(key: string, category: string | null): Promise<void> {
+  return withLock("adjustments", async () => {
+    const normalized = normalizeReviewKey(key.trim());
+    if (!normalized) throw new Error("Invalid adjustment key");
+    const cat = category?.trim() || "";
+    if (cat.length > 60) throw new Error("Category name too long");
 
-  const user = await readAdjustments();
-  const previous = (user.entries || []).find((e) => normalizeReviewKey(e.key) === normalized);
-  const entries = (user.entries || []).filter((e) => normalizeReviewKey(e.key) !== normalized);
-  const reimbursement = previous?.reimbursement ?? 0;
-  if (cat || reimbursement > 0) {
-    entries.push({
-      key: normalized,
-      reimbursement,
-      ...(cat ? { category: cat } : {}),
-      note: previous?.note,
-      added_at: previous?.added_at ?? new Date().toISOString(),
-    });
-  }
-  await writeAdjustments({ ...user, entries });
-  await refreshAdjustmentsCache();
+    const user = await readAdjustments();
+    const previous = (user.entries || []).find((e) => normalizeReviewKey(e.key) === normalized);
+    const entries = (user.entries || []).filter((e) => normalizeReviewKey(e.key) !== normalized);
+    const reimbursement = previous?.reimbursement ?? 0;
+    if (cat || reimbursement > 0) {
+      entries.push({
+        key: normalized,
+        reimbursement,
+        ...(cat ? { category: cat } : {}),
+        note: previous?.note,
+        added_at: previous?.added_at ?? new Date().toISOString(),
+      });
+    }
+    await writeAdjustments({ ...user, entries });
+    await refreshAdjustmentsCache();
+  });
 }
 
-export async function removeAdjustment(key: string): Promise<void> {
-  const normalized = normalizeReviewKey(key.trim());
-  if (!normalized) throw new Error("Invalid adjustment key");
+export function removeAdjustment(key: string): Promise<void> {
+  return withLock("adjustments", async () => {
+    const normalized = normalizeReviewKey(key.trim());
+    if (!normalized) throw new Error("Invalid adjustment key");
 
-  const user = await readAdjustments();
-  const entries = (user.entries || []).filter((e) => normalizeReviewKey(e.key) !== normalized);
-  await writeAdjustments({ ...user, entries });
-  await refreshAdjustmentsCache();
+    const user = await readAdjustments();
+    const entries = (user.entries || []).filter((e) => normalizeReviewKey(e.key) !== normalized);
+    await writeAdjustments({ ...user, entries });
+    await refreshAdjustmentsCache();
+  });
 }

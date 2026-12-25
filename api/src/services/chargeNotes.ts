@@ -6,6 +6,7 @@ import {
   type ChargeNote,
 } from "../../../core/spending/chargeNotes.js";
 import { readChargeNotes, writeChargeNotes } from "../storage/index.js";
+import { withLock } from "../utils/locks.js";
 
 export async function listChargeNotes(): Promise<ChargeNote[]> {
   const data = await readChargeNotes();
@@ -14,12 +15,9 @@ export async function listChargeNotes(): Promise<ChargeNote[]> {
   return [...map.entries()].map(([key, text]) => ({ key, text, updated_at: updated.get(key) }));
 }
 
-// One write at a time, so two quick saves never overwrite each other.
-let queue: Promise<unknown> = Promise.resolve();
-
 /** Save the note for one charge; empty text removes it. Returns the stored text ("" when removed). */
 export function saveChargeNote(key: string, text: unknown): Promise<{ key: string; text: string }> {
-  const run = queue.then(async () => {
+  return withLock("charge_notes", async () => {
     const normalized = normalizeChargeNoteKey(key);
     if (!normalized) throw new Error("Invalid charge key");
     const data = await readChargeNotes();
@@ -27,8 +25,6 @@ export function saveChargeNote(key: string, text: unknown): Promise<{ key: strin
     await writeChargeNotes(next);
     return { key: normalized, text: chargeNotesMap(next.entries).get(normalized) ?? "" };
   });
-  queue = run.catch(() => undefined);
-  return run;
 }
 
 /** The note key from a request body: an explicit key, or the charge itself. */

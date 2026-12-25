@@ -29,8 +29,9 @@ function shortDay(start: Date, day: number): string {
   return d.toLocaleDateString(dateTag(), { day: "numeric", month: "short" });
 }
 
+/** Whole days between two local midnights. Rounded: around a clock change a day has 23 or 25 hours. */
 function daysBetween(a: Date, b: Date): number {
-  return Math.floor((b.getTime() - a.getTime()) / 86400000);
+  return Math.round((b.getTime() - a.getTime()) / 86400000);
 }
 
 export type CategoryCompareScope =

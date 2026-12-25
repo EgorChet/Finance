@@ -20,7 +20,14 @@ const open = ref(false);
 .info-tip {
   margin: 0.5rem 0 0;
 }
+/* The free space above the button is part of it: a 40px target without a taller line. */
+.info-tip__btn::before {
+  content: "";
+  position: absolute;
+  inset: -8px 0 0;
+}
 .info-tip__btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;

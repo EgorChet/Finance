@@ -4,6 +4,7 @@ import {
   type ExtraCharge,
 } from "../../../core/spending/extraCharges.js";
 import { readExtraCharges, writeExtraCharges } from "../storage/index.js";
+import { withLock } from "../utils/locks.js";
 
 /**
  * Charges from a second card (no statement import), kept in their own store.
@@ -19,6 +20,7 @@ export async function refreshExtraChargesCache(): Promise<void> {
   try {
     cached = storedCharges((await readExtraCharges()).charges);
   } catch (e) {
+    if (!cached) throw e; // never read yet: totals without these charges would be wrong
     // Keep the last good list; reports simply go on without a refresh.
     console.warn("Extra charges: could not refresh", e);
   }
@@ -50,24 +52,28 @@ export function parseExtraChargesBody(body: unknown): ExtraCharge[] | string {
 }
 
 /** Add or update charges by id. Reads the store fresh, so a stale cache never drops entries. */
-export async function saveExtraCharges(incoming: ExtraCharge[]) {
-  const data = await readExtraCharges();
-  const existing = storedCharges(data.charges);
-  const result = upsertExtraCharges(existing, incoming, new Date().toISOString());
-  if (result.added || result.updated) {
-    await writeExtraCharges({ charges: result.charges });
-  }
-  cached = result.charges;
-  return result;
+export function saveExtraCharges(incoming: ExtraCharge[]): Promise<ReturnType<typeof upsertExtraCharges>> {
+  return withLock("extra_charges", async () => {
+    const data = await readExtraCharges();
+    const existing = storedCharges(data.charges);
+    const result = upsertExtraCharges(existing, incoming, new Date().toISOString());
+    if (result.added || result.updated) {
+      await writeExtraCharges({ charges: result.charges });
+    }
+    cached = result.charges;
+    return result;
+  });
 }
 
-export async function removeExtraCharges(ids: string[]): Promise<{ removed: number; charges: ExtraCharge[] }> {
-  const data = await readExtraCharges();
-  const drop = new Set(ids);
-  const all = storedCharges(data.charges);
-  const kept = all.filter((c) => !drop.has(c.id));
-  const removed = all.length - kept.length;
-  if (removed) await writeExtraCharges({ charges: kept });
-  cached = kept;
-  return { removed, charges: kept };
+export function removeExtraCharges(ids: string[]): Promise<{ removed: number; charges: ExtraCharge[] }> {
+  return withLock("extra_charges", async () => {
+    const data = await readExtraCharges();
+    const drop = new Set(ids);
+    const all = storedCharges(data.charges);
+    const kept = all.filter((c) => !drop.has(c.id));
+    const removed = all.length - kept.length;
+    if (removed) await writeExtraCharges({ charges: kept });
+    cached = kept;
+    return { removed, charges: kept };
+  });
 }

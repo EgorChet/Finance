@@ -28,9 +28,9 @@
       <CategoryPicker v-if="current" v-model="draft" :options="BIT_OPTIONS" :suggestions="suggestions" />
       <p v-if="error" class="tx-cat-error">{{ error }}</p>
       <template #footer>
-        <button type="button" class="btn" :disabled="saving" @click="next">{{ t("Skip") }}</button>
-        <button type="button" class="btn" :disabled="saving" @click="pick('BIT')">{{ t("Keep as BIT") }}</button>
-        <button type="button" class="btn btn-primary" :disabled="saving || !draft" @click="pick(draft)">
+        <button type="button" class="btn bit-foot-btn" :disabled="saving" @click="next">{{ t("Skip") }}</button>
+        <button type="button" class="btn bit-foot-btn" :disabled="saving" @click="pick('BIT')">{{ t("Keep as BIT") }}</button>
+        <button type="button" class="btn btn-primary bit-foot-btn" :disabled="saving || !draft" @click="pick(draft)">
           {{ saving ? t("Saving…") : unsorted.length > 1 ? t("Save & next") : t("Save") }}
         </button>
       </template>
@@ -127,7 +127,7 @@ async function pick(category: string) {
     showToast(t("Changed to {name}", { name: catName(category) }), {
       label: t("Undo"),
       run: () => {
-        void saveChargeCategory(tx, null).catch(() => undefined);
+        void saveChargeCategory(tx, null).catch((e) => showToast(friendlyError(e)));
         justSorted.value = Math.max(0, justSorted.value - 1);
         transactions.value = transactions.value.map((t) =>
           transactionKey(t) === transactionKey(tx) ? { ...t, category_override: undefined, category_en: t.category_original ?? t.category_en } : t,
@@ -160,3 +160,14 @@ onMounted(() => {
 });
 onUnmounted(() => stop?.());
 </script>
+
+<style scoped>
+/* Three buttons in one row: on a 375 px phone the words wrap instead of pushing the row out of the sheet. */
+.bit-foot-btn {
+  min-width: 0;
+  padding-inline: 0.35rem;
+  font-size: 0.92rem;
+  white-space: normal;
+  line-height: 1.2;
+}
+</style>

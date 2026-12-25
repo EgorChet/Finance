@@ -142,7 +142,7 @@
             </span>
             <span v-if="row.payslipNet != null && row.source !== 'payslip' && Math.round(row.payslipNet) !== Math.round(row.salary)" class="bx-row-meta lb-compare">
               <span>{{ t("Payslip: {amount} (budget has {was})", { amount: formatIlsWhole(row.payslipNet), was: formatIlsWhole(row.salary) }) }}</span>
-              <button v-if="!readonly" type="button" class="bx-pill" @click.stop="usePayslip(row)">{{ t("Use payslip") }}</button>
+              <button v-if="!readonly" type="button" class="bx-pill" :disabled="takingPayslip" @click.stop="usePayslip(row)">{{ t("Use payslip") }}</button>
             </span>
           </span>
           <span v-if="canEditMonth(row)" class="bx-chevron" aria-hidden="true">›</span>
@@ -185,7 +185,7 @@
                 :disabled="!readonly && disabled"
                 @click="!readonly && startEditTopup(topup)"
               >
-                <span class="topup-item-note">{{ topup.note || t("Extra") }}</span>
+                <span class="topup-item-note">{{ tr(topup.note) || t("Extra") }}</span>
                 <span class="topup-item-amount">+{{ formatIls(topup.extra) }}</span>
               </component>
             </li>
@@ -286,7 +286,7 @@
 <script setup lang="ts">
 import { dateTag, t, tr } from "@/shared/i18n";
 import InfoTip from "@/shared/components/InfoTip.vue";
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import type { BudgetPlan } from "@core/spending/budgetPlan";
 import IconButton from "@/shared/components/IconButton.vue";
 import MonthSelect from "@/shared/components/MonthSelect.vue";
@@ -295,6 +295,8 @@ import SheetEditor from "@/shared/components/SheetEditor.vue";
 import ToggleSwitch from "@/shared/components/ToggleSwitch.vue";
 import { confirm } from "@/shared/composables/useConfirm";
 import { formatIls, formatIlsWhole } from "@/shared/utils/format";
+import { friendlyError } from "@/shared/utils/friendlyError";
+import { showToast } from "@/shared/composables/useToast";
 import MonthEstimateSheet from "@/features/household/components/MonthEstimateSheet.vue";
 import { saveMonthEstimate } from "@/shared/api/client";
 import { useAuthStore } from "@/shared/stores/auth";
@@ -388,12 +390,16 @@ async function requestSave(): Promise<boolean> {
   sheetSaving.value = true;
   try {
     const ok = await props.persist();
+    // The reason arrives as a prop, one tick after the save has failed.
+    if (!ok) await nextTick();
     if (!ok) sheetError.value = props.saveError || t("Could not save. Check the months and try again.");
     return ok;
   } finally {
     sheetSaving.value = false;
   }
 }
+
+defineExpose({ isEditing: () => !!editingSegment.value || !!editingTopup.value });
 
 const nowYm = computed(() => props.referenceYm ?? currentYearMonth());
 
@@ -629,15 +635,19 @@ interface MonthRow {
   extra: number;
 }
 
-/** Last five months, this one and the next: each with where its salary comes from. */
+/**
+ * Last five months (or back to the first payslip), this one and the next: each with where its salary comes from.
+ * A month before the first budget period has no budget to show and is left out.
+ */
 const monthRows = computed((): MonthRow[] => {
   const months: string[] = [];
-  let ym = nowYm.value;
-  for (let i = 0; i < 5; i += 1) ym = previousCalendarMonth(ym);
-  for (let i = 0; i < 7; i += 1) {
-    months.push(ym);
-    ym = nextCalendarMonth(ym);
+  let first = nowYm.value;
+  for (let i = 0; i < 5; i += 1) first = previousCalendarMonth(first);
+  for (const m of [...Object.keys(props.payslipNets), ...props.monthBases.map((b) => b.month)]) {
+    if (/^\d{4}-\d{2}$/.test(m) && m < first) first = m;
   }
+  const last = nextCalendarMonth(nowYm.value);
+  for (let ym = first; ym <= last; ym = nextCalendarMonth(ym)) months.push(ym);
   const rows: MonthRow[] = [];
   for (const m of months) {
     const base0 = livingBudgetBaseForMonth(m, displaySegments.value, props.configuredCharges);
@@ -680,6 +690,7 @@ function openEstimate(ym: string) {
   if (!props.readonly) estimateMonth.value = ym;
 }
 
+const takingPayslip = ref(false);
 /** Past month: take the payslip's net as that month's salary (it then follows the payslip). */
 async function usePayslip(row: MonthRow) {
   if (row.payslipNet == null) return;
@@ -692,12 +703,15 @@ async function usePayslip(row: MonthRow) {
     }),
     confirmLabel: t("Use payslip"),
   });
-  if (!ok) return;
+  if (!ok || takingPayslip.value) return;
+  takingPayslip.value = true;
   try {
     await saveMonthEstimate(row.ym, row.payslipNet, auth.token || undefined);
-    emit("estimateSaved", t("Saved the expected budget"));
+    emit("estimateSaved", t("Saved"));
   } catch (e) {
-    emit("estimateSaved", e instanceof Error ? e.message : String(e));
+    showToast(friendlyError(e));
+  } finally {
+    takingPayslip.value = false;
   }
 }
 
@@ -773,6 +787,10 @@ function startEditTopup(topup: LivingBudgetMonthTopup) {
 
 async function finishEditTopup(topup: LivingBudgetMonthTopup) {
   if (editingTopup.value !== topup) return;
+  if (!(topup.extra > 0)) {
+    sheetError.value = t("Enter a positive amount.");
+    return;
+  }
   const ok = await requestSave();
   if (!ok || editingTopup.value !== topup) return;
   editingTopup.value = null;
@@ -903,3 +921,15 @@ async function removeMonthTopup(topup: LivingBudgetMonthTopup) {
   await requestSave();
 }
 </script>
+
+<style scoped>
+/* The comparison takes the full line and its button goes under it: side by side they ran out of the card at 375 px. */
+.lb-compare {
+  flex-wrap: wrap;
+  row-gap: 0.4rem;
+  margin-top: 0.2rem;
+}
+.lb-compare > span {
+  flex: 1 1 100%;
+}
+</style>

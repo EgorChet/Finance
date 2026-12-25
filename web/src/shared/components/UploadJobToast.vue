@@ -2,8 +2,6 @@
   <div
     class="upload-job-toast"
     :class="`upload-job-toast--${state}`"
-    role="status"
-    aria-live="polite"
   >
     <div class="upload-job-toast-body">
       <span class="upload-job-toast-dot" aria-hidden="true" />
