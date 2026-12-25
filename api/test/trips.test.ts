@@ -1,0 +1,176 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { extraChargeTransaction, type ExtraCharge } from "../../core/spending/extraCharges.js";
+import {
+  autoInTrip,
+  inTrip,
+  normalizeTrip,
+  setTripMembership,
+  sortTrips,
+  tripSummary,
+  tripTransactions,
+  tripTxKey,
+  tripsWithTransaction,
+  upsertTrip,
+  type Trip,
+} from "../../core/spending/trips.js";
+import { withOpenCycleExtraCharges } from "../../core/spending/pace.js";
+import type { MonthItem, Transaction } from "../src/types.js";
+
+// Made-up shops, dates and amounts: this repo is public.
+function tx(date: string, merchant: string, ils: number, over: Partial<Transaction> = {}): Transaction {
+  return {
+    date,
+    merchant_he: merchant,
+    merchant_en: merchant,
+    amount: ils,
+    charge_amount: ils,
+    transaction_type_he: "רגילה",
+    category_he: null,
+    category_en: "Groceries",
+    notes: null,
+    merchant_known: true,
+    ...over,
+  };
+}
+
+function extra(over: Partial<ExtraCharge> = {}): ExtraCharge {
+  return {
+    id: "XC|2026-03-14|TRAIN CO|10|EUR|1",
+    card: "XC",
+    date: "2026-03-14",
+    merchant: "TRAIN CO",
+    name_en: "Train Co",
+    amount: 10,
+    currency: "EUR",
+    charge_ils: 40,
+    status: "pending",
+    category_en: "Tourism",
+    ...over,
+  };
+}
+
+const trip: Trip = { id: "trip-a", name: "Somewhere 2026", start: "2026-03-12", end: "2026-03-16", include: [], exclude: [] };
+
+test("trip takes second-card, Tourism and foreign charges inside its dates", () => {
+  const second = extraChargeTransaction(extra());
+  const museum = tx("2026-03-13", "MUSEUM", 80, { category_en: "Tourism" });
+  const cafe = tx("2026-03-13", "CAFE ABROAD", 30, { category_en: "Eating out", amount: 8, original_currency: "EUR" });
+  const homeShop = tx("2026-03-13", "SUPERMARKET", 200);
+  const before = tx("2026-03-01", "MUSEUM", 50, { category_en: "Tourism" });
+  const after = tx("2026-03-17", "CAFE ABROAD", 30, { amount: 8, original_currency: "EUR" });
+  assert.equal(autoInTrip(second, trip), true);
+  assert.equal(autoInTrip(museum, trip), true);
+  assert.equal(autoInTrip(cafe, trip), true);
+  assert.equal(autoInTrip(homeShop, trip), false);
+  assert.equal(autoInTrip(before, trip), false);
+  assert.equal(autoInTrip(after, trip), false);
+  // First and last day count.
+  assert.equal(autoInTrip(tx("2026-03-12", "M", 1, { category_en: "Tourism" }), trip), true);
+  assert.equal(autoInTrip(tx("2026-03-16", "M", 1, { category_en: "Tourism" }), trip), true);
+});
+
+test("subscriptions and configured bills in a foreign currency stay out", () => {
+  const sub = tx("2026-03-14", "AI TOOL", 75, { category_en: "Subscriptions", amount: 20, original_currency: "USD" });
+  const phone = tx("2026-03-14", "PHONE CO", 40, { category_en: "Mobile phone", amount: 11, original_currency: "USD" });
+  const bill = tx("2026-03-14", "RENT", 100, { category_en: "Tourism", notes: "fixed_charge:rent" });
+  assert.equal(autoInTrip(sub, trip), false);
+  assert.equal(autoInTrip(phone, trip), false);
+  assert.equal(autoInTrip(bill, trip), false);
+});
+
+test("a changed category decides", () => {
+  const groceriesAbroad = tx("2026-03-14", "SHOP", 50, { category_en: "Tourism", category_override: "Tourism" });
+  assert.equal(autoInTrip(groceriesAbroad, trip), true);
+});
+
+test("hand edits: add a flight paid weeks before, take a charge out", () => {
+  const flight = tx("2026-02-01", "AIRLINE", 900, { category_en: "Tourism" });
+  const museum = tx("2026-03-13", "MUSEUM", 80, { category_en: "Tourism" });
+  let t = setTripMembership(trip, flight, true);
+  assert.deepEqual(t.include, [tripTxKey(flight)]);
+  assert.equal(inTrip(flight, t), true);
+  t = setTripMembership(t, museum, false);
+  assert.deepEqual(t.exclude, [tripTxKey(museum)]);
+  assert.equal(inTrip(museum, t), false);
+  // Back again: no leftover keys.
+  t = setTripMembership(setTripMembership(t, flight, false), museum, true);
+  assert.deepEqual(t.include, []);
+  assert.deepEqual(t.exclude, []);
+});
+
+test("a second-card charge keeps its hand edit when it posts with a new amount", () => {
+  const pending = extraChargeTransaction(extra());
+  const posted = extraChargeTransaction(extra({ status: "posted", charge_ils: 41.37 }));
+  const t = setTripMembership(trip, pending, false);
+  assert.equal(tripTxKey(pending), tripTxKey(posted));
+  assert.equal(inTrip(posted, t), false);
+});
+
+test("summary: total after splits, pending count, categories biggest first", () => {
+  const list = [
+    extraChargeTransaction(extra()),
+    extraChargeTransaction(extra({ id: "XC|2026-03-14|TRAIN CO|10|EUR|2" })),
+    tx("2026-03-13", "HOTEL", 600, { category_en: "Tourism", charge_estimated: false }),
+    tx("2026-03-13", "DINNER", 200, { category_en: "Eating out", amount: 50, original_currency: "EUR", effective_amount: 100, reimbursement: 100 }),
+    tx("2026-03-13", "SUPERMARKET", 300),
+  ];
+  const s = tripSummary(trip, list);
+  assert.equal(s.count, 4);
+  assert.equal(s.total, 40 + 40 + 600 + 100);
+  assert.equal(s.pending, 2);
+  assert.deepEqual(
+    s.categories.map((c) => [c.category, c.total, c.count]),
+    [
+      ["Tourism", 680, 3],
+      ["Eating out", 100, 1],
+    ],
+  );
+  assert.deepEqual(
+    tripTransactions(trip, list).map((t) => t.merchant_he),
+    ["XC · TRAIN CO", "XC · TRAIN CO", "HOTEL", "DINNER"],
+  );
+});
+
+test("a charge can sit in two overlapping trips", () => {
+  const other: Trip = { ...trip, id: "trip-b", name: "Side trip", start: "2026-03-14", end: "2026-03-15" };
+  const second = extraChargeTransaction(extra());
+  assert.deepEqual(tripsWithTransaction(second, [trip, other]).map((t) => t.id), ["trip-a", "trip-b"]);
+});
+
+test("normalizeTrip checks what is stored", () => {
+  assert.equal(typeof normalizeTrip(null), "string");
+  assert.equal(typeof normalizeTrip({ ...trip, id: "bad id!" }), "string");
+  assert.equal(typeof normalizeTrip({ ...trip, name: " " }), "string");
+  assert.equal(typeof normalizeTrip({ ...trip, start: "2026-3-1" }), "string");
+  assert.equal(typeof normalizeTrip({ ...trip, end: "2026-03-01" }), "string");
+  assert.equal(typeof normalizeTrip({ ...trip, include: "x" }), "string");
+  const ok = normalizeTrip({ ...trip, name: "  Somewhere 2026 ", include: ["a", "a", "b"], exclude: undefined });
+  assert.notEqual(typeof ok, "string");
+  assert.deepEqual(ok, { ...trip, include: ["a", "b"], exclude: [] });
+});
+
+test("upsertTrip keeps created_at, newest trip first", () => {
+  const older: Trip = { ...trip, id: "trip-old", name: "Older", start: "2023-05-01", end: "2023-05-10" };
+  let list = upsertTrip([], older, "2026-01-01T00:00:00Z");
+  list = upsertTrip(list, trip, "2026-02-01T00:00:00Z");
+  assert.deepEqual(list.map((t) => t.id), ["trip-a", "trip-old"]);
+  list = upsertTrip(list, { ...trip, name: "Renamed" }, "2026-03-01T00:00:00Z");
+  const saved = list.find((t) => t.id === "trip-a")!;
+  assert.equal(saved.name, "Renamed");
+  assert.equal(saved.created_at, "2026-02-01T00:00:00Z");
+  assert.equal(saved.updated_at, "2026-03-01T00:00:00Z");
+  assert.deepEqual(sortTrips([older, trip]).map((t) => t.id), ["trip-a", "trip-old"]);
+});
+
+test("whole history gets the open cycle's second-card charges only when it has no partial", () => {
+  const charges = [extra({ date: "2026-03-14" }), extra({ id: "XC|2026-02-20|SHOP|5|EUR|1", date: "2026-02-20", merchant: "SHOP" })];
+  const history = [tx("2026-02-25", "SUPERMARKET", 100)];
+  const noPartial: MonthItem[] = [];
+  const merged = withOpenCycleExtraCharges(history, charges, noPartial, "2026-03-10", 10);
+  // Only the open cycle's charge: older ones come with their statements from the server.
+  assert.deepEqual(merged.map((t) => t.date), ["2026-03-14", "2026-02-25"]);
+  const withPartial = [{ key: "2026-04-10", label: "Apr", billing_date: "2026-04-10", partial: true } as MonthItem];
+  assert.equal(withOpenCycleExtraCharges(history, charges, withPartial, "2026-03-10", 10), history);
+  assert.equal(withOpenCycleExtraCharges(history, [], noPartial, "2026-03-10", 10), history);
+});

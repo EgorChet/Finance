@@ -1272,6 +1272,23 @@ export function sourceTxsForOpenCycle(
   return mergeExtraCharges(txs, extraCharges, cycleStart);
 }
 
+/**
+ * The whole history (every statement) plus the second-card charges of the open cycle when it has no
+ * partial statement yet. Closed statements and a partial already carry their second-card rows from the
+ * server, with exclusions and splits applied, so only that gap is filled (same rule as the open cycle).
+ */
+export function withOpenCycleExtraCharges<T extends Transaction>(
+  transactions: T[],
+  extraCharges: ExtraCharge[] | null | undefined,
+  months: MonthItem[],
+  openCycleStart: string,
+  cycleDay = 10,
+): T[] {
+  if (!extraCharges?.length) return transactions;
+  if (findPartialMonth(months, openCycleStart, cycleDay)) return transactions;
+  return mergeExtraCharges(transactions, extraCharges, openCycleStart);
+}
+
 function statementTxsForOpenCycle(
   cycleStart: string,
   ownPartialTxs: Transaction[],

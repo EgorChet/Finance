@@ -501,6 +501,22 @@ export async function resetReviewProgress(token?: string) {
   return post(`${prefix(false)}/review/progress/reset`, {}, token);
 }
 
+export async function fetchTrips(demo: boolean, token?: string) {
+  return get<{ trips: import("@core/spending/trips").Trip[] }>(`${prefix(demo)}/trips`, token);
+}
+
+export async function saveTrip(trip: import("@core/spending/trips").Trip, token?: string) {
+  return post<{ saved: boolean; trips: import("@core/spending/trips").Trip[] }>(`${prefix(false)}/trips`, { trip }, token);
+}
+
+export async function removeTrip(id: string, token?: string) {
+  return post<{ ok: boolean; removed: boolean; trips: import("@core/spending/trips").Trip[] }>(
+    `${prefix(false)}/trips/remove`,
+    { id },
+    token,
+  );
+}
+
 export async function fetchExclusions(demo: boolean, token?: string) {
   return get<{ entries: ExcludedItem[]; total: number }>(`${prefix(demo)}/exclusions`, token);
 }
@@ -543,6 +559,26 @@ export async function setChargeCategory(
   return post<{ ok: boolean; key: string; category: string | null }>(
     `${prefix(false)}/adjustments/category`,
     { transaction: { date: transaction.date, merchant_he: transaction.merchant_he, charge_amount: transaction.charge_amount }, category },
+    token,
+  );
+}
+
+export async function fetchChargeNotes(demo: boolean, token?: string) {
+  return get<{ entries: import("@core/spending/chargeNotes").ChargeNote[]; total: number }>(
+    `${prefix(demo)}/charge-notes`,
+    token,
+  );
+}
+
+/** Your own note on one charge; empty text removes it. */
+export async function saveChargeNote(
+  transaction: Pick<Transaction, "date" | "merchant_he" | "amount">,
+  text: string,
+  token?: string,
+) {
+  return post<{ ok: boolean; key: string; text: string }>(
+    `${prefix(false)}/charge-notes`,
+    { transaction: { date: transaction.date, merchant_he: transaction.merchant_he, amount: transaction.amount }, text },
     token,
   );
 }

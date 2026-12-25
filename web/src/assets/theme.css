@@ -988,6 +988,24 @@ body {
   color: var(--text-muted);
 }
 
+.tx-sheet-usernote {
+  margin-top: 0.25rem;
+  font-size: 0.9rem;
+  font-style: italic;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.tx-note-input {
+  width: 100%;
+  min-height: 88px;
+  font: inherit;
+  font-size: 1rem; /* 16px: iOS does not zoom into the field */
+  line-height: 1.35;
+  color: var(--text);
+  resize: none;
+}
+
 .tx-sheet-actions {
   display: grid;
   gap: 0.5rem;
@@ -2992,6 +3010,21 @@ html.sheet-editor-open body {
   font-size: 0.76rem;
   font-weight: 550;
   line-height: 1.15;
+}
+
+/* Your own note on the charge: a third line across the row. */
+.tx-row-mobile .tx-row-note {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  min-width: 0;
+  margin-top: 0.1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  font-style: italic;
+  line-height: 1.2;
+  color: var(--text-muted);
 }
 
 .tx-row-mobile .tx-row-icon {
@@ -5296,6 +5329,56 @@ button.topup-item {
 .app-toast-leave-to {
   opacity: 0;
   transform: translate(-50%, 10px);
+}
+
+/* Transactions → Trips: one row per trip, then a trip's charges. */
+.trips-new {
+  width: 100%;
+  min-height: 44px;
+  margin: 0 0 1rem;
+}
+
+.trips-back {
+  min-height: 40px;
+  margin: 0 0 0.3rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.trips .find-summary-label {
+  overflow-wrap: anywhere;
+}
+
+.trips-edit {
+  min-height: 40px;
+  margin-top: 0.75rem;
+  padding: 0 1rem;
+}
+
+.trips-cats {
+  margin-bottom: 1.25rem;
+}
+
+.trips-cats .pd-cat {
+  cursor: default;
+}
+
+.trips-hint {
+  margin: 0.9rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+/* Four tabs on a 375px phone: let the labels shrink instead of pushing out. */
+.find > .seg .seg-btn {
+  min-width: 0;
+  padding: 0 0.25rem;
+  font-size: 0.9rem;
 }
 
 /* Transactions → Categories: rows are buttons that open that category's charges. */

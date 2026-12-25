@@ -2,6 +2,7 @@ import { useHomeDataStore } from "@/features/home/stores/homeData";
 import { useAllReportStore } from "@/shared/stores/allReport";
 import { useReviewDataStore } from "@/features/merchants/stores/reviewData";
 import { useAdjustmentsDataStore, useHouseholdDataStore, useRulesDataStore } from "@/shared/stores/viewData";
+import { useChargeNotesStore } from "@/shared/stores/chargeNotes";
 
 /** Invalidate caches that change after statement sync or upload. */
 export function invalidateSpendingDataCaches() {
@@ -30,4 +31,5 @@ export function invalidateAllDataCaches() {
   useHouseholdDataStore().invalidate();
   useRulesDataStore().invalidate();
   useAdjustmentsDataStore().invalidate();
+  useChargeNotesStore().invalidate();
 }
