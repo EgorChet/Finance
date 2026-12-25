@@ -67,6 +67,9 @@ import {
 import { loadLivingBudgetData, loadLivingBudgetSegments, saveLivingBudget, validateLivingBudget, effectiveLivingBudget, setMonthEstimate, normalizeEstimates } from "../services/livingBudget.js";
 import { ensureAuxCachesFresh } from "../middleware/auxCache.js";
 import { loadExtraCharges, parseExtraChargesBody, removeExtraCharges, saveExtraCharges } from "../services/extraCharges.js";
+import { chargeNoteKeyFromBody, listChargeNotes, saveChargeNote } from "../services/chargeNotes.js";
+import { loadTrips, removeTrip, saveTrip } from "../services/trips.js";
+import { normalizeTrip } from "../../../core/spending/trips.js";
 import { getKaspaHistory, getKaspaQuote } from "../services/kaspaPrice.js";
 import { mergeInvestments, withAllTime } from "../services/investment.js";
 import { ownerOnly } from "./payslips.js";
@@ -379,6 +382,60 @@ router.post("/extra-charges/remove", async (req, res) => {
   }
   const result = await removeExtraCharges(ids.map((id) => String(id).trim()));
   res.json({ ok: true, removed: result.removed, charges: result.charges });
+});
+
+/** The owner's own notes on single charges ("a cozy cafe near the Colosseum"). */
+router.get("/charge-notes", async (_req, res) => {
+  try {
+    const entries = await listChargeNotes();
+    res.json({ entries, total: entries.length });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : "Could not read notes" });
+  }
+});
+
+/** Save one charge's note: { transaction: { date, merchant_he, amount } | key, text }. Empty text removes it. */
+router.post("/charge-notes", async (req, res) => {
+  const key = chargeNoteKeyFromBody(req.body);
+  if (!key) {
+    res.status(400).json({ error: "key or transaction (date, merchant_he, amount) required" });
+    return;
+  }
+  const text = (req.body as { text?: unknown })?.text;
+  if (text != null && typeof text !== "string") {
+    res.status(400).json({ error: "text must be a string" });
+    return;
+  }
+  try {
+    const saved = await saveChargeNote(key, text ?? "");
+    res.json({ ok: true, key: saved.key, text: saved.text });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : "Could not save the note" });
+  }
+});
+
+/** Trips: name, dates and charges added or taken out by hand (see core/spending/trips.ts). */
+router.get("/trips", async (_req, res) => {
+  res.json({ trips: await loadTrips() });
+});
+
+router.post("/trips", async (req, res) => {
+  const trip = normalizeTrip((req.body as { trip?: unknown })?.trip);
+  if (typeof trip === "string") {
+    res.status(400).json({ error: trip });
+    return;
+  }
+  res.json({ saved: true, trips: await saveTrip(trip) });
+});
+
+router.post("/trips/remove", async (req, res) => {
+  const id = (req.body as { id?: unknown })?.id;
+  if (typeof id !== "string" || !id.trim()) {
+    res.status(400).json({ error: "id required" });
+    return;
+  }
+  const result = await removeTrip(id.trim());
+  res.json({ ok: true, removed: result.removed, trips: result.trips });
 });
 
 /** Regular charges (bills / subscriptions set aside until they post): lines switched off, hand-set amounts. */
