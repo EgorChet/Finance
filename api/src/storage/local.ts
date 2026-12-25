@@ -19,6 +19,7 @@ import type {
 import { DATA_DIR, STATEMENTS_DIR, useLocalFileStorage } from "./paths.js";
 import type { ExtraChargesData } from "../../../core/spending/extraCharges.js";
 import type { ChargeNotesData } from "../../../core/spending/chargeNotes.js";
+import type { TripsData } from "../../../core/spending/trips.js";
 
 export type { UploadJobsData };
 
@@ -30,6 +31,7 @@ const ADJUSTMENTS_PATH = path.join(DATA_DIR, "user_adjustments.json");
 const FIXED_CHARGES_PATH = path.join(DATA_DIR, "user_fixed_charges.json");
 const EXTRA_CHARGES_PATH = path.join(DATA_DIR, "user_extra_charges.json");
 const CHARGE_NOTES_PATH = path.join(DATA_DIR, "user_charge_notes.json");
+const TRIPS_PATH = path.join(DATA_DIR, "user_trips.json");
 const LIVING_BUDGET_PATH = path.join(DATA_DIR, "user_living_budget.json");
 const PACE_SETTINGS_PATH = path.join(DATA_DIR, "user_pace_settings.json");
 const LABEL_SUGGESTIONS_PATH = path.join(DATA_DIR, "label_suggestions.json");
@@ -183,6 +185,24 @@ export async function writeChargeNotes(data: ChargeNotesData): Promise<void> {
   await fs.mkdir(DATA_DIR, { recursive: true });
   data.updated_at = new Date().toISOString();
   await fs.writeFile(CHARGE_NOTES_PATH, JSON.stringify(data, null, 2), "utf-8");
+}
+
+export async function readTrips(): Promise<TripsData> {
+  let raw: string;
+  try {
+    raw = await fs.readFile(TRIPS_PATH, "utf-8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { trips: [], updated_at: null };
+    throw e;
+  }
+  const data = JSON.parse(raw) as TripsData;
+  return { trips: data.trips || [], updated_at: data.updated_at ?? null };
+}
+
+export async function writeTrips(data: TripsData): Promise<void> {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  data.updated_at = new Date().toISOString();
+  await fs.writeFile(TRIPS_PATH, JSON.stringify(data, null, 2), "utf-8");
 }
 
 export async function readLivingBudget(): Promise<LivingBudgetData> {
