@@ -6,7 +6,9 @@
       @click.self="cancel"
     >
       <div
+        ref="panel"
         class="confirm-dialog"
+        tabindex="-1"
         role="alertdialog"
         aria-modal="true"
         :aria-labelledby="titleId"
@@ -40,33 +42,15 @@
 
 <script setup lang="ts">
 import { t } from "@/shared/i18n";
-import { nextTick, onUnmounted, ref, watch } from "vue";
+import { ref } from "vue";
 import { useConfirmState } from "@/shared/composables/useConfirm";
+import { useDialog } from "@/shared/composables/useDialog";
 
 const { state, accept, cancel } = useConfirmState();
 const cancelBtn = ref<HTMLButtonElement | null>(null);
+const panel = ref<HTMLElement | null>(null);
 const titleId = "confirm-dialog-title";
 const messageId = "confirm-dialog-message";
 
-function onKeydown(e: KeyboardEvent) {
-  if (e.key === "Escape") cancel();
-}
-
-watch(
-  () => state.open,
-  (open) => {
-    document.body.style.overflow = open ? "hidden" : "";
-    if (open) {
-      document.addEventListener("keydown", onKeydown);
-      void nextTick(() => cancelBtn.value?.focus());
-    } else {
-      document.removeEventListener("keydown", onKeydown);
-    }
-  },
-);
-
-onUnmounted(() => {
-  document.removeEventListener("keydown", onKeydown);
-  document.body.style.overflow = "";
-});
+useDialog(() => state.open, panel, { onEscape: cancel, initialFocus: () => cancelBtn.value });
 </script>

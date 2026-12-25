@@ -58,7 +58,7 @@
     <Teleport to="body">
       <Transition name="tx-sheet">
         <div v-if="sheetRow" class="tx-sheet-backdrop tx-actions-backdrop" @click.self="closeSheet">
-          <div class="tx-sheet tx-actions-sheet" role="dialog" aria-modal="true" :aria-label="sheetRow.merchant">
+          <div ref="actionsPanel" class="tx-sheet tx-actions-sheet" tabindex="-1" role="dialog" aria-modal="true" :aria-label="sheetRow.merchant">
             <div class="tx-sheet-grabber" aria-hidden="true" />
             <div class="tx-sheet-head">
               <div class="tx-sheet-merchant">{{ sheetRow.merchant }}</div>
@@ -114,7 +114,7 @@
           <template v-if="isBitTransfer(categoryRow.tx)"> · {{ t("e.g. paying someone back for dinner → Eating out") }}</template>
         </p>
         <CategoryPicker v-model="draftCategory" :options="CATEGORY_PICKLIST" :suggestions="categorySuggestions" />
-        <p v-if="categoryError" class="tx-cat-error">{{ categoryError }}</p>
+        <p v-if="categoryError" class="tx-cat-error" role="alert">{{ categoryError }}</p>
       </template>
       <template v-if="categoryRow" #footer>
         <button v-if="categoryRow.tx.category_override" type="button" class="btn" :disabled="savingCategory" @click="pickCategory(null)">
@@ -140,7 +140,7 @@
           <button type="button" class="find-chip" :class="{ 'find-chip--on': holdAmount === 0 }" @click="holdAmount = 0">{{ t("Nothing (₪0)") }}</button>
         </div>
         <SheetAmountInput v-model="holdAmount" :label="t('Will be charged')" placeholder="0" />
-        <p v-if="holdError" class="tx-cat-error">{{ holdError }}</p>
+        <p v-if="holdError" class="tx-cat-error" role="alert">{{ holdError }}</p>
       </template>
       <template v-if="holdRow" #footer>
         <button type="button" class="btn btn-primary" :disabled="holdSaving || holdAmount >= holdRow.tx.charge_amount" @click="saveHold">
@@ -155,7 +155,7 @@
           {{ regularExisting ? t("Already on your regular bills. Saving changes the amount.") : t("Set aside every cycle until it comes. If it comes, it is charged as usual; if you skip a month, release it under Budget → Bills on your card.") }}
         </p>
         <SheetAmountInput v-model="regularAmount" :label="t('Set aside each cycle')" placeholder="0" />
-        <p v-if="regularError" class="tx-cat-error">{{ regularError }}</p>
+        <p v-if="regularError" class="tx-cat-error" role="alert">{{ regularError }}</p>
       </template>
       <template v-if="regularRow" #footer>
         <button type="button" class="btn btn-primary" :disabled="regularSaving || !regularLoaded || !(regularAmount > 0)" @click="saveRegular">
@@ -226,6 +226,7 @@ import BottomSheet from "@/shared/components/BottomSheet.vue";
 import MerchantIcon from "@/shared/components/MerchantIcon.vue";
 import { merchantDisplayName } from "@/shared/utils/merchantNames";
 import CategoryPicker from "@/shared/components/CategoryPicker.vue";
+import { useDialog } from "@/shared/composables/useDialog";
 import { showToast } from "@/shared/composables/useToast";
 import { chargeSuggestions } from "@/shared/utils/categorySuggest";
 import { CATEGORY_PICKLIST } from "@/shared/categories";
@@ -446,6 +447,9 @@ function openSheet(row: TxRow) {
 function closeSheet() {
   sheetRow.value = null;
 }
+
+const actionsPanel = ref<HTMLElement | null>(null);
+useDialog(() => !!sheetRow.value, actionsPanel, { onEscape: closeSheet });
 
 const categoryRow = ref<TxRow | null>(null);
 const categorySuggestions = computed(() =>

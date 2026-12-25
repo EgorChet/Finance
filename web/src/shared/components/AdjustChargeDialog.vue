@@ -2,7 +2,9 @@
   <Teleport to="body">
     <div v-if="state.open" class="confirm-overlay" @click.self="cancel">
       <div
+        ref="panel"
         class="confirm-dialog adjust-dialog"
+        tabindex="-1"
         role="dialog"
         aria-modal="true"
         aria-labelledby="adjust-dialog-title"
@@ -44,7 +46,7 @@
         <p v-if="previewNet != null" class="adjust-preview">
           {{ t("Your spend:") }} <strong>{{ formatIls(previewNet) }}</strong>
         </p>
-        <p v-if="error" class="adjust-error">{{ error }}</p>
+        <p v-if="error" class="adjust-error" role="alert">{{ error }}</p>
 
         <div class="confirm-dialog-actions">
           <button type="button" class="btn" @click="cancel">{{ t("Cancel") }}</button>
@@ -58,11 +60,13 @@
 <script setup lang="ts">
 import { t } from "@/shared/i18n";
 import { merchantDisplayName } from "@/shared/utils/merchantNames";
-import { computed, nextTick, onUnmounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useAdjustChargeState } from "@/shared/composables/useAdjustCharge";
+import { hasFinePointer, useDialog } from "@/shared/composables/useDialog";
 import { formatIls, roundMoney } from "@/shared/utils/format";
 
 const { state, accept, cancel } = useAdjustChargeState();
+const panel = ref<HTMLElement | null>(null);
 const inputRef = ref<HTMLInputElement | null>(null);
 const error = ref("");
 
@@ -79,10 +83,6 @@ const previewNet = computed(() => {
   if (!Number.isFinite(reimbursed) || reimbursed <= 0) return null;
   return roundMoney(Math.max(0, tx.charge_amount - reimbursed));
 });
-
-function onKeydown(e: KeyboardEvent) {
-  if (e.key === "Escape") cancel();
-}
 
 function submit() {
   error.value = "";
@@ -102,22 +102,11 @@ function submit() {
 
 watch(
   () => state.open,
-  (open) => {
+  () => {
     error.value = "";
-    document.body.style.overflow = open ? "hidden" : "";
-    if (open) {
-      document.addEventListener("keydown", onKeydown);
-      void nextTick(() => inputRef.value?.focus());
-    } else {
-      document.removeEventListener("keydown", onKeydown);
-    }
   },
 );
-
-onUnmounted(() => {
-  document.removeEventListener("keydown", onKeydown);
-  document.body.style.overflow = "";
-});
+useDialog(() => state.open, panel, { onEscape: cancel, initialFocus: () => (hasFinePointer() ? inputRef.value : null) });
 </script>
 
 <style scoped>
