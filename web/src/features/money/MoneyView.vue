@@ -4,7 +4,7 @@
     <h2 class="page-title--sr">{{ t("Money") }}</h2>
     <div class="money-cols">
       <div class="money-col">
-        <SavingsCard :payslips="payslips" :payslips-ready="payslipsReady" />
+        <SavingsCard :payslips="payslips" :payslips-ready="payslipsReady" :payslips-failed="payslipsFailed" />
       </div>
       <div class="money-col">
         <button type="button" class="money-calc" @click="calcOpen = true">
@@ -25,8 +25,7 @@
           <span class="money-calc__chevron" aria-hidden="true">›</span>
         </button>
         <PayslipChecksSheet :open="checksOpen" :payslips="payslips" @close="checksOpen = false" />
-        <PayslipsSection @saved="showSaveStatus" @loaded="onLoaded" />
-        <p v-if="saveStatus" class="recurring-save-status">{{ saveStatus }}</p>
+        <PayslipsSection @saved="showToast($event)" @loaded="onLoaded" />
       </div>
     </div>
   </div>
@@ -43,6 +42,7 @@ import PayslipChecksSheet from "@/features/money/PayslipChecksSheet.vue";
 import { checkVacation } from "@core/salary/payslipChecks";
 import SalaryCalculator from "@/features/household/components/SalaryCalculator.vue";
 import { t } from "@/shared/i18n";
+import { showToast } from "@/shared/composables/useToast";
 import type { Payslip } from "@core/salary/payslip";
 
 const auth = useAuthStore();
@@ -57,17 +57,11 @@ const checkSummary = computed(() => {
   const flagged = checksFlagged.value;
   return flagged ? t("Worth asking about ({n})", { n: flagged }) : t("Vacation days and pay: all adds up");
 });
-function onLoaded(list: Payslip[]) {
+const payslipsFailed = ref(false);
+function onLoaded(list: Payslip[], failed: boolean) {
   payslips.value = list;
+  payslipsFailed.value = failed;
   loadedOnce.value = true;
-}
-const saveStatus = ref("");
-let timer: ReturnType<typeof setTimeout> | null = null;
-
-function showSaveStatus(message: string) {
-  saveStatus.value = message;
-  if (timer) clearTimeout(timer);
-  timer = setTimeout(() => (saveStatus.value = ""), 4000);
 }
 </script>
 

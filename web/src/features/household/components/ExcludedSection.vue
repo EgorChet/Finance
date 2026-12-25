@@ -27,7 +27,7 @@
         {{ t("No excluded charges yet. Tap any charge in Spending and choose Exclude.") }}
       </p>
       <div v-else class="excluded-list">
-        <article v-for="row in entries" :key="row.key" class="excluded-card">
+        <article v-for="row in shown" :key="row.key" class="excluded-card">
           <div class="excluded-card-head">
             <span class="excluded-card-amount">{{ row.amount != null ? formatIls(row.amount) : "—" }}</span>
             <span class="excluded-card-date">{{ row.date ? formatTransactionDate(row.date) : "—" }}</span>
@@ -36,7 +36,7 @@
           <p v-if="excludedMerchantSubtitle(row)" class="excluded-card-merchant-sub">{{ excludedMerchantSubtitle(row) }}</p>
           <div class="excluded-card-footer">
             <p class="excluded-card-note">
-              <span v-if="row.note">{{ row.note }}</span>
+              <span v-if="row.note">{{ tr(row.note) }}</span>
               <span v-else>{{ t("Not my spend") }}</span>
               <span v-if="row.source === 'builtin'" class="excluded-source-pill">{{ t("Default") }}</span>
             </p>
@@ -50,6 +50,9 @@
             </button>
           </div>
         </article>
+        <button v-if="entries.length > SHOWN" type="button" class="more-pill" :class="{ 'more-pill--open': showAll }" @click="showAll = !showAll">
+          {{ showAll ? t("Show fewer") : t("Show all {n}", { n: entries.length }) }}
+        </button>
       </div>
       <p v-if="status" class="excluded-section-status">{{ status }}</p>
     </template>
@@ -58,10 +61,10 @@
 </template>
 
 <script setup lang="ts">
-import { t } from "@/shared/i18n";
+import { t, tr } from "@/shared/i18n";
 import { merchantDisplayName } from "@/shared/utils/merchantNames";
 import { friendlyError } from "@/shared/utils/friendlyError";
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import { removeExclusion } from "@/shared/api/client";
 import AppLoader from "@/shared/components/AppLoader.vue";
@@ -71,6 +74,7 @@ import { invalidateSpendingDataCaches } from "@/shared/stores/invalidateCaches";
 import type { ExcludedItem } from "@/shared/types";
 import { formatIls, formatTransactionDate } from "@/shared/utils/format";
 
+const emit = defineEmits<{ changed: [] }>();
 const auth = useAuthStore();
 // Rarely used: collapsed by default, opened when linked to directly (#excluded).
 const open = ref(useRoute().hash === "#excluded");
@@ -79,6 +83,9 @@ const loading = ref(true);
 const error = ref("");
 const status = ref("");
 const entries = ref<ExcludedItem[]>([]);
+const SHOWN = 6;
+const showAll = ref(false);
+const shown = computed(() => (showAll.value ? entries.value : entries.value.slice(0, SHOWN)));
 const restoringKey = ref<string | null>(null);
 
 function excludedMerchantLabel(row: ExcludedItem): string {
@@ -131,6 +138,7 @@ async function restore(row: ExcludedItem) {
     entries.value = entries.value.filter((e) => e.key !== row.key);
     exclusionsData.invalidate();
     invalidateSpendingDataCaches();
+    emit("changed");
     status.value = t("Charge restored — totals will update on Overview.");
   } catch (e) {
     status.value = friendlyError(e);

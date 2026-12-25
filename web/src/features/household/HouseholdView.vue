@@ -25,6 +25,7 @@
       <div class="bx-cols">
       <div class="bx-col">
       <LivingBudgetSection
+        ref="livingBudget"
         v-model:segments="livingBudgetSegments"
         v-model:month-topups="livingBudgetMonthTopups"
         :configured-charges="charges"
@@ -106,7 +107,7 @@
         <p v-else class="bx-empty-line">{{ t("No recurring bills yet. Rent, loans and subscriptions go here.") }}</p>
       </section>
 
-      <RegularChargesSection :readonly="budgetLocked" @saved="showSaveStatus" @monthly="cardBillsMonthly = $event" @plan="cyclePlan = $event" @ready="regularReady = true" />
+      <RegularChargesSection ref="regularCharges" :readonly="budgetLocked" @saved="showSaveStatus" @monthly="cardBillsMonthly = $event" @plan="cyclePlan = $event" @ready="regularReady = true" />
 
       <section id="one-time" class="bx-section">
         <div class="bx-list-head">
@@ -294,8 +295,8 @@
 
       <div class="minor-sections">
         <h3 class="minor-sections__title">{{ t("More") }}</h3>
-        <ExcludedSection />
-        <AdjustmentsSection />
+        <ExcludedSection @changed="regularCharges?.reload()" />
+        <AdjustmentsSection @changed="regularCharges?.reload()" />
       </div>
       </div>
       </div>
@@ -309,7 +310,8 @@ import { catName, t, tr } from "@/shared/i18n";
 import type { BudgetPlan } from "@core/spending/budgetPlan";
 import MerchantIcon from "@/shared/components/MerchantIcon.vue";
 import { friendlyError } from "@/shared/utils/friendlyError";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { showToast } from "@/shared/composables/useToast";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute } from "vue-router";
 import { saveFixedCharges, saveLivingBudget } from "@/shared/api/client";
 import AppLoader from "@/shared/components/AppLoader.vue";
@@ -408,7 +410,8 @@ const chargeEditSnapshot = ref<ConfiguredCharge | null>(null);
 const showEndedRecurring = ref(false);
 const showPastOneTime = ref(false);
 
-let saveStatusTimer: ReturnType<typeof setTimeout> | null = null;
+const livingBudget = ref<InstanceType<typeof LivingBudgetSection> | null>(null);
+const regularCharges = ref<InstanceType<typeof RegularChargesSection> | null>(null);
 
 const newRecurring = ref({
   name_en: "",
@@ -583,14 +586,14 @@ function isDirty(): boolean {
   return isChargesDirty() || isBudgetDirty();
 }
 
+/** The page is long, so the answer to a save is a toast; an error also stays at the top until it is fixed. */
 function showSaveStatus(message: string, isError = false) {
-  saveStatus.value = message;
+  saveStatus.value = isError ? message : "";
   saveError.value = isError;
-  if (saveStatusTimer) clearTimeout(saveStatusTimer);
-  if (!isError) {
-    saveStatusTimer = setTimeout(() => {
-      saveStatus.value = "";
-    }, 2500);
+  // With a sheet open the error is written in the sheet itself.
+  if (!isError || !(editingCharge.value || activeAddForm.value || livingBudget.value?.isEditing())) {
+    // Short: a toast lies over the bottom of the screen, where the next sheet has its Save button.
+    showToast(message, undefined, isError ? 5000 : 2500);
   }
 }
 
@@ -608,7 +611,7 @@ async function runPersist(): Promise<boolean> {
   if (!isDirty()) return true;
 
   if (isBudgetDirty()) {
-    const budgetError = validateLivingBudget(livingBudgetSegments.value, livingBudgetMonthTopups.value);
+    const budgetError = tr(validateLivingBudget(livingBudgetSegments.value, livingBudgetMonthTopups.value));
     if (budgetError) {
       showSaveStatus(budgetError, true);
       status.value = budgetError;
@@ -617,7 +620,7 @@ async function runPersist(): Promise<boolean> {
   }
 
   saving.value = true;
-  showSaveStatus(t("Saving…"));
+  saveStatus.value = "";
   status.value = "";
   saveError.value = false;
   try {
@@ -649,6 +652,8 @@ async function runPersist(): Promise<boolean> {
     await Promise.all(tasks);
     syncSavedSnapshots();
     invalidateHouseholdDataCaches();
+    // "Free for everyday" and the cycle split come from the plan, which must follow the new budget.
+    void regularCharges.value?.reload();
     showSaveStatus(t("Saved"));
     return true;
   } catch (e) {
@@ -696,7 +701,7 @@ async function deleteSegmentOrBill(group: ChargeGroup, seg: ConfiguredCharge) {
   const label =
     group.segments.length <= 1
       ? groupDisplayName(group)
-      : `${formatIls(seg.amount)} (${monthRangeLabel(seg.from_month, seg.through_month)})`;
+      : `${formatIls(seg.amount)} (${tr(monthRangeLabel(seg.from_month, seg.through_month))})`;
   const ok = await confirm({
     title: group.segments.length <= 1 ? t("Remove bill?") : t("Delete period?"),
     message:
@@ -727,6 +732,14 @@ async function finishEditCharge(charge: ConfiguredCharge) {
   status.value = "";
   if (isMonthlyCharge(charge) && !isOngoingThrough(charge.through_month) && charge.from_month > charge.through_month) {
     status.value = t("Start month must be on or before end month.");
+    return;
+  }
+  if (!(charge.amount > 0)) {
+    status.value = t("Enter a positive amount.");
+    return;
+  }
+  if (isOneTimeCharge(charge) && !chargeDisplayName(charge).trim()) {
+    status.value = t("Enter a name for the charge.");
     return;
   }
   // Keep the sheet open until the save succeeds, so a failure is shown where the user is looking.
@@ -855,6 +868,8 @@ function toggleOngoing(seg: ConfiguredCharge, ongoing: boolean) {
 }
 
 function onOneTimeDateChange(charge: ConfiguredCharge, date: string) {
+  // A cleared date field keeps the last date: a one-time charge without a date belongs to no month.
+  if (!date) return;
   charge.charge_date = date;
   charge.from_month = date.slice(0, 7);
   charge.through_month = date.slice(0, 7);
@@ -899,8 +914,28 @@ function addSegment(group: ChargeGroup) {
   });
 }
 
+/** Remove and save; when the save fails the charges come back, as nothing was deleted on the server. */
+async function saveWithout(gone: (c: ConfiguredCharge) => boolean) {
+  const before = charges.value;
+  charges.value = before.filter((c) => !gone(c));
+  if (!(await persistCharges())) charges.value = before;
+}
+
+/** Add and save; when the save fails the charge is taken back out, so "try again" doesn't add it twice. */
+async function saveWith(charge: ConfiguredCharge): Promise<boolean> {
+  charges.value = [...charges.value, charge];
+  if (await persistCharges()) return true;
+  const failed = status.value || t("Could not save — try again.");
+  const key = segmentKey(charge);
+  charges.value = charges.value.filter((c) => segmentKey(c) !== key);
+  // The watcher clears errors once nothing is left to save; this one must stay in the open form.
+  await nextTick();
+  status.value = failed;
+  return false;
+}
+
 async function removeSegment(seg: ConfiguredCharge, options: { skipConfirm?: boolean } = {}) {
-  const label = `${formatIls(seg.amount)} (${monthRangeLabel(seg.from_month, seg.through_month)})`;
+  const label = `${formatIls(seg.amount)} (${tr(monthRangeLabel(seg.from_month, seg.through_month))})`;
   if (!options.skipConfirm) {
     const ok = await confirm({
       title: t("Delete period?"),
@@ -915,8 +950,7 @@ async function removeSegment(seg: ConfiguredCharge, options: { skipConfirm?: boo
     chargeEditSnapshot.value = null;
   }
   const key = segmentKey(seg);
-  charges.value = charges.value.filter((c) => segmentKey(c) !== key);
-  await persistCharges();
+  await saveWithout((c) => segmentKey(c) === key);
 }
 
 async function removeCharge(id: string, options: { skipConfirm?: boolean } = {}) {
@@ -935,8 +969,7 @@ async function removeCharge(id: string, options: { skipConfirm?: boolean } = {})
     editingCharge.value = null;
     chargeEditSnapshot.value = null;
   }
-  charges.value = charges.value.filter((c) => c.id !== id || isOneTimeCharge(c));
-  await persistCharges();
+  await saveWithout((c) => c.id === id && !isOneTimeCharge(c));
 }
 
 async function removeOneTime(charge: ConfiguredCharge) {
@@ -952,8 +985,7 @@ async function removeOneTime(charge: ConfiguredCharge) {
     chargeEditSnapshot.value = null;
   }
   const key = segmentKey(charge);
-  charges.value = charges.value.filter((c) => segmentKey(c) !== key);
-  await persistCharges();
+  await saveWithout((c) => segmentKey(c) === key);
 }
 
 function uniqueRecurringId(base: string): string {
@@ -989,7 +1021,7 @@ async function addRecurring() {
     return;
   }
   const throughMonth = newRecurringOngoing.value ? ONGOING_THROUGH_MONTH : newRecurring.value.through_month;
-  charges.value.push(
+  const ok = await saveWith(
     normalizeConfiguredCharge({
       id: uniqueRecurringId(name),
       schedule: "monthly",
@@ -1000,6 +1032,7 @@ async function addRecurring() {
       through_month: throughMonth,
     }),
   );
+  if (!ok) return;
   newRecurring.value = {
     name_en: "",
     category_en: "Housing",
@@ -1008,15 +1041,8 @@ async function addRecurring() {
     through_month: ONGOING_THROUGH_MONTH,
   };
   newRecurringOngoing.value = true;
-
-  const ok = await persistCharges();
-  if (ok) {
-    status.value = "";
-    activeAddForm.value = null;
-    showSaveStatus(t("Added {name}", { name }));
-  } else {
-    status.value = t("Could not save — try again.");
-  }
+  activeAddForm.value = null;
+  showSaveStatus(t("Added {name}", { name }));
 }
 
 async function addOneTime() {
@@ -1034,7 +1060,7 @@ async function addOneTime() {
     status.value = t("Enter a positive amount.");
     return;
   }
-  charges.value.push(
+  const ok = await saveWith(
     normalizeConfiguredCharge({
       id: uniqueOneTimeId(name, newOneTime.value.charge_date),
       schedule: "once",
@@ -1046,27 +1072,22 @@ async function addOneTime() {
       through_month: newOneTime.value.charge_date.slice(0, 7),
     }),
   );
+  if (!ok) return;
   newOneTime.value = {
     name_en: "",
     category_en: "Groceries",
     amount: 0,
     charge_date: todayIsoDate(),
   };
-
-  const ok = await persistCharges();
-  if (ok) {
-    status.value = "";
-    activeAddForm.value = null;
-    showSaveStatus(t("Added {name}", { name }));
-  } else {
-    status.value = t("Could not save — try again.");
-  }
+  activeAddForm.value = null;
+  showSaveStatus(t("Added {name}", { name }));
 }
 
 function onEstimateSaved(message: string) {
   showSaveStatus(message);
   invalidateAllDataCaches();
   void load({ force: true, background: true });
+  void regularCharges.value?.reload();
 }
 
 async function applyHouseholdBundle(bundle: HouseholdBundle) {
@@ -1104,6 +1125,9 @@ async function load(options: { background?: boolean; force?: boolean } = {}) {
   }
   try {
     const bundle = await householdData.load(demo, token, options);
+    // A quiet refresh must not swap the data under an open form: the edit would then be lost without a word.
+    const busyEditing = isDirty() || saving.value || !!editingCharge.value || !!livingBudget.value?.isEditing();
+    if (options.background && !options.force && busyEditing) return;
     await applyHouseholdBundle(bundle);
     error.value = "";
   } catch (e) {
@@ -1141,6 +1165,5 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener("beforeunload", onBeforeUnload);
-  if (saveStatusTimer) clearTimeout(saveStatusTimer);
 });
 </script>

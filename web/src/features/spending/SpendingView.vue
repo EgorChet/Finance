@@ -95,6 +95,7 @@ import DemoBanner from "@/shared/components/DemoBanner.vue";
 import { t, tr } from "@/shared/i18n";
 import { merchantDisplayName } from "@/shared/utils/merchantNames";
 import { friendlyError } from "@/shared/utils/friendlyError";
+import { showToast } from "@/shared/composables/useToast";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { addExclusion, deleteStatementMonth, fetchMonths, fetchReport, upsertAdjustment } from "@/shared/api/client";
@@ -169,7 +170,7 @@ import {
 } from "@/features/spending/utils/spendingPeriod";
 import { onSpendingRefresh } from "@/features/spending/composables/useSpendingRefresh";
 import { invalidateSpendingDataCaches } from "@/shared/stores/invalidateCaches";
-import { useAdjustmentsDataStore } from "@/shared/stores/viewData";
+import { useAdjustmentsDataStore, useExclusionsDataStore } from "@/shared/stores/viewData";
 import { type HomeDataBundle, useHomeDataStore } from "@/features/home/stores/homeData";
 import { DEFAULT_PACE_MONTHS } from "@/features/spending/utils/paceMonths";
 
@@ -204,6 +205,7 @@ const selectedMonth = ref<string | null>(null);
 const excludingKey = ref<string | null>(null);
 const adjustingKey = ref<string | null>(null);
 const adjustmentsData = useAdjustmentsDataStore();
+const exclusionsData = useExclusionsDataStore();
 const expandedCategoryKeys = ref<string[]>([]);
 const txPeriod = ref<TransactionPeriod>("week");
 const cycleDay = ref(loadCycleDay());
@@ -535,6 +537,7 @@ async function afterSpendOverrideChange() {
   paceReportIsFull.value = false;
   monthReportCache.value.clear();
   adjustmentsData.invalidate();
+  exclusionsData.invalidate();
   invalidateSpendingDataCaches();
   await Promise.all([refreshReport(), refreshPaceReport()]);
 }
@@ -554,8 +557,9 @@ async function excludeTransaction(tx: Transaction) {
   try {
     await addExclusion({ transaction: tx, note: "Not my spend" }, auth.token || undefined);
     await afterSpendOverrideChange();
+    showToast(t("Excluded from totals"));
   } catch (e) {
-    window.alert(friendlyError(e));
+    showToast(friendlyError(e));
   } finally {
     excludingKey.value = null;
   }
@@ -577,8 +581,9 @@ async function adjustTransaction(tx: Transaction) {
       auth.token || undefined,
     );
     await afterSpendOverrideChange();
+    showToast(t("Saved"));
   } catch (e) {
-    window.alert(friendlyError(e));
+    showToast(friendlyError(e));
   } finally {
     adjustingKey.value = null;
   }
@@ -727,7 +732,7 @@ async function onDeleteStatementMonth(key: string) {
   } catch (e) {
     await confirm({
       title: t("Could not delete statement"),
-      message: e instanceof Error ? e.message : friendlyError(e),
+      message: friendlyError(e),
       confirmLabel: "OK",
       cancelLabel: t("Close"),
       tone: "danger",
@@ -739,7 +744,8 @@ async function refreshPaceReport(forceFull = false) {
   const demo = auth.isDemo;
   const token = auth.token || undefined;
   try {
-    if (forceFull || paceReportIsFull.value) {
+    // "Since January" and "12 cycles" need the whole history, not the last months the pace card uses.
+    if (forceFull || paceReportIsFull.value || overviewPeriod.value) {
       paceReport.value = await fetchReport(demo, null, token);
       paceReportIsFull.value = true;
     } else {
@@ -794,7 +800,7 @@ async function onMonthSelected(month: string | null) {
   if (month && !isCycleMonthKey(month)) {
     const cached = cachedMonthReport(month);
     if (cached) {
-      report.value = cached;
+      report.value = closedStatementReport(cached);
       error.value = "";
       void refreshReport(month, { force: true, background: true });
       return;
@@ -823,8 +829,12 @@ async function applyFromBundle(bundle: HomeDataBundle, opts: { preserveSelection
   configuredCharges.value = bundle.fixed_charges;
   extraCharges.value = bundle.extra_charges ?? [];
   regularChargeOverrides.value = bundle.regular_charges ?? {};
-  paceReport.value = bundle.report;
-  paceReportIsFull.value = false;
+  // An open "12 cycles" / "Since January" view would silently lose its older months to the short report.
+  if (overviewPeriod.value) void refreshPaceReport(true);
+  else {
+    paceReport.value = bundle.report;
+    paceReportIsFull.value = false;
+  }
   livingBudgetSegments.value = bundle.living_budget.segments.map((s) => normalizeLivingBudgetSegment(s));
   livingBudgetMonthTopups.value = (bundle.living_budget.month_topups || []).map((t) =>
     normalizeLivingBudgetMonthTopup(t),
@@ -856,10 +866,11 @@ async function loadMonths(options: { background?: boolean; force?: boolean } = {
   if (cached) {
     try {
       await applyFromBundle(cached);
-      loading.value = false;
       void loadMonths({ background: true });
     } catch (e) {
       error.value = friendlyError(e);
+    } finally {
+      loading.value = false;
     }
     return;
   }

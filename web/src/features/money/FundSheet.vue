@@ -73,10 +73,12 @@ const last12 = computed(() => rows.value.slice(-12).reduce((s, r) => s + r.you +
 
 const W = 320;
 const H = 120;
+const MAX_BAR = 40;
 const bars = computed(() => {
   const n = rows.value.length;
   const gap = n > 24 ? 1 : 3;
-  const w = Math.max(2, (W - gap * (n - 1)) / n);
+  // One or two payslips: ordinary bars from the left, not a solid block.
+  const w = Math.min(MAX_BAR, Math.max(2, (W - gap * (n - 1)) / n));
   const max = Math.max(1, ...rows.value.map((r) => r.you + r.employer));
   return rows.value.map((r, i) => {
     const hYou = (r.you / max) * (H - 4);
@@ -100,7 +102,8 @@ function onMove(e: PointerEvent) {
   const n = rows.value.length;
   if (!n) return;
   const box = (e.currentTarget as SVGElement).getBoundingClientRect();
-  active.value = Math.min(n - 1, Math.max(0, Math.floor(((e.clientX - box.left) / box.width) * n)));
+  const step = n > 1 ? bars.value[1].x : W;
+  active.value = Math.min(n - 1, Math.max(0, Math.floor(((e.clientX - box.left) / box.width) * (W / step))));
 }
 
 const monthText = (m: SavingsMonth | undefined) =>
@@ -137,7 +140,8 @@ const listed = computed(() => {
   touch-action: pan-y;
 }
 .fs-cursor {
-  fill: rgba(255, 255, 255, 0.08);
+  fill: var(--text);
+  fill-opacity: 0.08;
 }
 .fs-legend {
   display: flex;
@@ -160,7 +164,7 @@ const listed = computed(() => {
   margin-top: 0.8rem;
   padding: 0.7rem 0.8rem;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-alt);
   font-variant-numeric: tabular-nums;
 }
 .fs-pick small {
@@ -180,7 +184,7 @@ const listed = computed(() => {
   align-items: center;
   gap: 0.75rem;
   min-height: 2.5rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid var(--border);
   font-variant-numeric: tabular-nums;
 }
 .fs-facts span {

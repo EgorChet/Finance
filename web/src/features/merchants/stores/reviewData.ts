@@ -127,9 +127,16 @@ export const useReviewDataStore = defineStore("reviewData", () => {
     return null;
   }
 
+  /** The next load asks the server; the last known queue stays, so the "waiting" badges don't blink out. */
   function invalidate() {
-    data.value = null;
     activeKey = "";
+  }
+
+  /** Named or marked done just now: it no longer waits. */
+  function forget(hebrew: string) {
+    if (!data.value) return;
+    const queue = data.value.queue.filter((q) => q.transaction.merchant_he !== hebrew);
+    data.value = { ...data.value, queue, total: queue.length };
   }
 
   async function load(
@@ -138,6 +145,8 @@ export const useReviewDataStore = defineStore("reviewData", () => {
     opts: ReviewQueueOptions,
     options: CacheLoadOptions = {},
   ): Promise<ReviewQueueBundle> {
+    // Other filters (already named, already done) are for the open screen only: `data` is what waits for a name.
+    if (opts.includeLabeled || opts.includeReviewed || !opts.onePerMerchant) return fetchReviewQueue(demo, opts, token);
     const key = reviewCacheKey(demo, token, opts);
     const cached = data.value && activeKey === key ? data.value : null;
 
@@ -152,7 +161,7 @@ export const useReviewDataStore = defineStore("reviewData", () => {
 
     try {
       let result = await fetchReviewQueue(demo, opts, token);
-      if (!opts.includeLabeled && !opts.includeReviewed && result.queue.length) {
+      if (result.queue.length) {
         result = await autoNameKnownBrands(result, demo, token);
       }
       if (reqId !== requestId) return data.value ?? result;
@@ -170,5 +179,5 @@ export const useReviewDataStore = defineStore("reviewData", () => {
     }
   }
 
-  return { data, loading, refreshing, peek, invalidate, load };
+  return { data, loading, refreshing, peek, invalidate, forget, load };
 });
