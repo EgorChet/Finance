@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import { loadAdjustments } from "./adjustments.js";
 import { loadExcludedKeys } from "./exclusions.js";
 import { loadFixedCharges } from "./fixedCharges.js";
+import { extraChargesSignature } from "./extraCharges.js";
 import { loadLivingBudgetData } from "./livingBudget.js";
 import { regularAliasSignature } from "./regularCharges.js";
 import { readRules } from "../storage/index.js";
@@ -27,6 +28,7 @@ export async function getFinalizeVersion(): Promise<string> {
   const payload = JSON.stringify({
     rules,
     fixed,
+    extra: extraChargesSignature(),
     budget: { segments: budget.segments, month_topups: budget.month_topups || [] },
     aliases: CATEGORY_ALIASES,
     exclusions,

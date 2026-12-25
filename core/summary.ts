@@ -51,6 +51,7 @@ import { spendingSplit } from "./spending/budgetPlan.js";
 import { computeLiveBudgetPlan, type PaceHealthTone } from "./spending/paceHealth.js";
 import type { BudgetPlan } from "./spending/budgetPlan.js";
 import { roundMoney } from "./utils/format.js";
+import type { ExtraCharge } from "./spending/extraCharges.js";
 
 export interface SummaryInputs {
   months: MonthItem[];
@@ -65,6 +66,8 @@ export interface SummaryInputs {
   monthKey?: string | null;
   /** Statement reports by month key (must include the requested month and any partial snapshot). */
   reports: Record<string, SpendingReport | undefined>;
+  /** Charges from a second card (their own store), merged into the open cycle. */
+  extraCharges?: ExtraCharge[] | null;
 }
 
 export interface SpendingSummary {
@@ -151,6 +154,7 @@ export function computeSpendingSummary(input: SummaryInputs): SpendingSummary {
       cycleStart,
       partialReport?.transactions ?? [],
       nextCycleTxsFromPreviousReport(prevReport, cycleStart),
+      input.extraCharges,
     );
     manualUsed = effectiveManualCycleSpend(cycleStart, {
       statementSavedAt: partial?.saved_at ?? null,

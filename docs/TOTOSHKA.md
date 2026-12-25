@@ -82,6 +82,48 @@ The response says how many were saved and why any were skipped:
 | `POST /api/review/hints` `{ transaction: { merchant_he, date, charge_amount } }` | Same hints the app shows for one merchant |
 | `POST /api/review/confirm` | Save a label directly, if Egor tells Totoshka what a merchant is |
 | `POST /api/adjustments/category` `{ transaction: { date, merchant_he, charge_amount }, category }` | Set the category of one charge, e.g. a BIT transfer Egor explains in chat |
+| `GET/POST /api/extra-charges` | Charges from a second card, see below |
+
+## Charges from a second card (no statement import)
+
+Some cards have no statement file the app can import. Their charges are sent one by one and kept
+in their own store, apart from the Leumi statements: an upload, a Drive sync or a reprocess never
+touches them. They are merged into the month and the open cycle by purchase date.
+
+```
+GET  /api/extra-charges
+POST /api/extra-charges          { "charges": [ ... ] }   add or update by id
+POST /api/extra-charges/remove   { "ids": [ "..." ] }
+```
+
+One charge:
+
+```json
+{
+  "id": "XC|2026-03-14|TRAIN CO|10|EUR|1",
+  "card": "XC",
+  "date": "2026-03-14",
+  "merchant": "TRAIN CO",
+  "name_en": "Train Co",
+  "amount": 10,
+  "currency": "EUR",
+  "charge_ils": 40.12,
+  "status": "pending",
+  "category_en": "Tourism",
+  "logo": "some-logo"
+}
+```
+
+- **id** is stable: `card|date|merchant as the bank shows it|amount|currency|n`, where `n` counts
+  identical charges on the same day (two tickets of the same price are `…|1` and `…|2`). Sending
+  the same id again updates that charge; the answer says how many were `added`, `updated`, `unchanged`.
+- **Pending** charges have `status: "pending"` and the bank's ILS estimate in `charge_ils` (the app
+  shows them with "~"). When the bank posts one, send the **same id** with `status: "posted"` and
+  the posted ILS amount. Match a posted row to its pending charge by shop, date (±3 days) and amount.
+- The name is shown with the card after it, e.g. "Train Co (XC)". `logo` is a bundled logo key
+  (`web/public/logos/<logo>.png`).
+- If a statement ever lists the same purchase (same shop word, within a day, same ILS amount or
+  same foreign amount), the statement row wins and the extra copy is not counted.
 
 ## Waking the analyzer before an upload
 

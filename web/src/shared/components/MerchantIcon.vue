@@ -25,19 +25,25 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
-import { logoState, merchantMark } from "@/shared/utils/merchantLogos";
+import { keyedMark, logoState, merchantMark } from "@/shared/utils/merchantLogos";
 import CategoryIcon from "@/shared/components/CategoryIcon.vue";
 
 /**
  * Round merchant icon: the brand's real logo when it's available and sharp, otherwise a colour
  * badge with its initials, otherwise the category icon.
  */
-const props = defineProps<{ merchantHe?: string | null; merchantEn?: string | null; category: string }>();
+const props = defineProps<{
+  merchantHe?: string | null;
+  merchantEn?: string | null;
+  category: string;
+  /** A bundled logo picked for this charge (a second card's charges), shown instead of the merchant's mark. */
+  logoKey?: string | null;
+}>();
 
 /** Below this the site has no proper logo (Google's globe is 16px) — keep the badge. */
 const MIN_LOGO_PX = 48;
 
-const mark = computed(() => merchantMark(props.merchantHe, props.merchantEn));
+const mark = computed(() => keyedMark(props.logoKey) ?? merchantMark(props.merchantHe, props.merchantEn));
 const url = computed(() => (mark.value?.kind === "badge" ? mark.value.logoUrl : null));
 /** Whether each logo file loaded sharp — shared by every icon, so a re-render never loses it. */
 const photoOk = computed(() => !!url.value && logoState[url.value] === "ok");

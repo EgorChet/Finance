@@ -34,7 +34,7 @@
           :aria-label="hasActions ? `${row.merchant}, ${formatChargeAmount(row.tx)}: ${t('actions')}` : undefined"
           @click="hasActions && openSheet(row)"
         >
-          <MerchantIcon :merchant-he="row.tx.merchant_he" :merchant-en="row.tx.merchant_en" :category="row.category" />
+          <MerchantIcon :merchant-he="row.tx.merchant_he" :merchant-en="row.tx.merchant_en" :logo-key="row.tx.logo_key" :category="row.category" />
           <span class="tx-row-body">
             <span class="tx-row-merchant">{{ row.merchant }}</span>
             <span class="tx-row-amount" :class="{ 'tx-row-amount--refund': row.tx.charge_amount < 0 }">

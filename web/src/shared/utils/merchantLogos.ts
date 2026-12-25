@@ -16,6 +16,7 @@ import { SUPER_PHARM_RE } from "./superPharm";
  * (checked by eye; nothing loads from outside at runtime). Brands not here keep their badge.
  */
 const BUNDLED_LOGOS = new Set([
+  "as-roma",
   "amazon.com",
   "amisragas.co.il",
   "arcaffe.co.il",
@@ -233,6 +234,27 @@ function contrastOn(hex: string): string {
 
 /** Whether each bundled logo loaded sharp ("ok") or not ("bad"), shared by every icon on screen. */
 export const logoState: Record<string, "ok" | "bad"> = reactive({});
+
+/**
+ * Marks picked for a whole card's charges (Transaction.logo_key), not matched by name.
+ * The badge shows while the bundled logo loads, or if it is missing.
+ */
+const KEYED_MARKS: Record<string, { text: string; bg: string; fg?: string }> = {
+  "as-roma": { text: "R", bg: "#8E1F2F", fg: "#F0BC42" },
+};
+
+export function keyedMark(key: string | null | undefined): MerchantMark | null {
+  const k = (key ?? "").trim();
+  if (!k) return null;
+  const mark = KEYED_MARKS[k] ?? { text: k.slice(0, 1).toUpperCase(), bg: "#5B6472" };
+  return {
+    kind: "badge",
+    text: mark.text,
+    bg: mark.bg,
+    fg: mark.fg ?? contrastOn(mark.bg),
+    logoUrl: BUNDLED_LOGOS.has(k) ? `${import.meta.env.BASE_URL}logos/${k}.png` : null,
+  };
+}
 
 export function merchantMark(merchantHe: string | null | undefined, merchantEn?: string | null): MerchantMark | null {
   const text = `${merchantHe ?? ""} ${merchantEn ?? ""}`.trim();

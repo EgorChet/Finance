@@ -109,6 +109,7 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { computeLiveBudgetPlan } from "@/features/spending/utils/paceHealth";
 import type { BudgetPlan } from "@core/spending/budgetPlan";
 import type { ConfiguredCharge } from "@/features/household/utils/fixedCharges";
+import type { ExtraCharge } from "@core/spending/extraCharges";
 import { livingBudgetForMonth, normalizeLivingBudgetMonthTopup, normalizeLivingBudgetSegment } from "@/features/household/utils/livingBudget";
 import {
   allRegularCharges,
@@ -177,6 +178,7 @@ const saving = ref(false);
 const error = ref("");
 const editing = ref<{ id: string; on: boolean; amount: number; alias: string; skip: boolean; dup: boolean } | null>(null);
 const configured = ref<ConfiguredCharge[]>([]);
+const extraCharges = ref<ExtraCharge[]>([]);
 const budget = ref<number | null>(null);
 
 /** Built-in bills plus the ones confirmed from suggestions. */
@@ -431,6 +433,7 @@ onMounted(async () => {
     const bundle = await homeData.load(auth.isDemo, auth.token || undefined);
     overrides.value = bundle.regular_charges ?? {};
     configured.value = bundle.fixed_charges ?? [];
+    extraCharges.value = bundle.extra_charges ?? [];
     history.value = bundle.report?.transactions ?? [];
     const cycleDay = loadCycleDay();
     const now = referenceDate(auth.isDemo, auth.demoAsOf);
@@ -457,6 +460,7 @@ onMounted(async () => {
       start,
       ownTxs,
       nextCycleTxsFromPreviousReport(prevReport, start),
+      extraCharges.value,
     );
   } catch (e) {
     // The list still shows with the usual amounts.
