@@ -67,6 +67,7 @@ import {
 import { loadLivingBudgetData, loadLivingBudgetSegments, saveLivingBudget, validateLivingBudget, effectiveLivingBudget, setMonthEstimate, normalizeEstimates } from "../services/livingBudget.js";
 import { ensureAuxCachesFresh } from "../middleware/auxCache.js";
 import { loadExtraCharges, parseExtraChargesBody, removeExtraCharges, saveExtraCharges } from "../services/extraCharges.js";
+import { chargeNoteKeyFromBody, listChargeNotes, saveChargeNote } from "../services/chargeNotes.js";
 import { getKaspaHistory, getKaspaQuote } from "../services/kaspaPrice.js";
 import { mergeInvestments, withAllTime } from "../services/investment.js";
 import { ownerOnly } from "./payslips.js";
@@ -379,6 +380,36 @@ router.post("/extra-charges/remove", async (req, res) => {
   }
   const result = await removeExtraCharges(ids.map((id) => String(id).trim()));
   res.json({ ok: true, removed: result.removed, charges: result.charges });
+});
+
+/** The owner's own notes on single charges ("a cozy cafe near the Colosseum"). */
+router.get("/charge-notes", async (_req, res) => {
+  try {
+    const entries = await listChargeNotes();
+    res.json({ entries, total: entries.length });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : "Could not read notes" });
+  }
+});
+
+/** Save one charge's note: { transaction: { date, merchant_he, amount } | key, text }. Empty text removes it. */
+router.post("/charge-notes", async (req, res) => {
+  const key = chargeNoteKeyFromBody(req.body);
+  if (!key) {
+    res.status(400).json({ error: "key or transaction (date, merchant_he, amount) required" });
+    return;
+  }
+  const text = (req.body as { text?: unknown })?.text;
+  if (text != null && typeof text !== "string") {
+    res.status(400).json({ error: "text must be a string" });
+    return;
+  }
+  try {
+    const saved = await saveChargeNote(key, text ?? "");
+    res.json({ ok: true, key: saved.key, text: saved.text });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : "Could not save the note" });
+  }
 });
 
 /** Regular charges (bills / subscriptions set aside until they post): lines switched off, hand-set amounts. */

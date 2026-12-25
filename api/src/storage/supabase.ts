@@ -18,6 +18,7 @@ import type {
 } from "../types.js";
 import * as local from "./local.js";
 import type { ExtraChargesData } from "../../../core/spending/extraCharges.js";
+import type { ChargeNotesData } from "../../../core/spending/chargeNotes.js";
 
 const SUPABASE_URL = process.env.SUPABASE_URL || "";
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY || "";
@@ -190,6 +191,33 @@ export async function writeFixedCharges(data: FixedChargesData): Promise<void> {
     method: "POST",
     headers: { Prefer: "resolution=merge-duplicates" },
     body: JSON.stringify({ id: "fixed_charges", data }),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Supabase write failed (${res.status}): ${text}`);
+  }
+}
+
+/** Notes on single charges (app_state id "charge_notes"). A failed read throws, so a write never wipes the list. */
+export async function readChargeNotes(): Promise<ChargeNotesData> {
+  if (!supabaseConfigured()) return local.readChargeNotes();
+  const res = await supabaseFetch("app_state?id=eq.charge_notes&select=data");
+  if (!res.ok) throw new Error(`Supabase read failed (${res.status})`);
+  const rows = (await res.json()) as { data: ChargeNotesData }[];
+  const data = rows[0]?.data;
+  return { entries: data?.entries || [], updated_at: data?.updated_at ?? null };
+}
+
+export async function writeChargeNotes(data: ChargeNotesData): Promise<void> {
+  if (!supabaseConfigured()) {
+    await local.writeChargeNotes(data);
+    return;
+  }
+  data.updated_at = new Date().toISOString();
+  const res = await supabaseFetch("app_state", {
+    method: "POST",
+    headers: { Prefer: "resolution=merge-duplicates" },
+    body: JSON.stringify({ id: "charge_notes", data }),
   });
   if (!res.ok) {
     const text = await res.text();

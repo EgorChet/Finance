@@ -547,6 +547,26 @@ export async function setChargeCategory(
   );
 }
 
+export async function fetchChargeNotes(demo: boolean, token?: string) {
+  return get<{ entries: import("@core/spending/chargeNotes").ChargeNote[]; total: number }>(
+    `${prefix(demo)}/charge-notes`,
+    token,
+  );
+}
+
+/** Your own note on one charge; empty text removes it. */
+export async function saveChargeNote(
+  transaction: Pick<Transaction, "date" | "merchant_he" | "amount">,
+  text: string,
+  token?: string,
+) {
+  return post<{ ok: boolean; key: string; text: string }>(
+    `${prefix(false)}/charge-notes`,
+    { transaction: { date: transaction.date, merchant_he: transaction.merchant_he, amount: transaction.amount }, text },
+    token,
+  );
+}
+
 export async function removeAdjustment(key: string, token?: string) {
   return post<{ ok: boolean }>(`${prefix(false)}/adjustments/remove`, { key }, token);
 }

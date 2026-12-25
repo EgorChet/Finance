@@ -14,6 +14,7 @@ import type { LivingBudgetMonthTopup, LivingBudgetSegment } from "@/features/hou
 import type { MerchantRules, MonthItem, SpendingReport, Transaction } from "@/shared/types";
 import { knownMerchantName } from "@/shared/utils/merchantNames";
 import { transactionKey } from "@/shared/utils/transactionKey";
+import { chargeNoteKey, chargeNotesMap, setChargeNote, type ChargeNote } from "@core/spending/chargeNotes";
 import {
   DEMO_AI_GUESSES,
   DEMO_CYCLE_DAY,
@@ -36,6 +37,8 @@ interface DemoState {
   exclusions: Record<string, { note?: string; added_at: string; tx: Transaction }>;
   adjustments: Record<string, { reimbursement: number; note?: string; added_at: string; tx: Transaction }>;
   categories: Record<string, string>;
+  /** Notes on single charges, as the API keeps them. */
+  charge_notes: ChargeNote[];
   reviewed: string[];
   deleted_months: string[];
   settings: PaceSettings;
@@ -65,6 +68,7 @@ function initialState(): DemoState {
     exclusions: {},
     adjustments: {},
     categories: {},
+    charge_notes: [],
     reviewed: [],
     deleted_months: [],
     settings: { ...defaultPaceSettings(), cycle_day: DEMO_CYCLE_DAY },
@@ -371,6 +375,10 @@ const GET: Record<string, Handler> = {
     }));
     return { entries, total: entries.length };
   },
+  "/charge-notes": (s) => {
+    const entries = [...chargeNotesMap(s.charge_notes).entries()].map(([key, text]) => ({ key, text }));
+    return { entries, total: entries.length };
+  },
   "/adjustments": (s) => {
     const entries = Object.entries(s.adjustments).map(([key, a]) => ({
       key,
@@ -450,6 +458,14 @@ const WRITE: Record<string, Handler> = {
   "/adjustments/remove": (s, _q, body) => {
     delete s.adjustments[body.key];
     return { ok: true };
+  },
+  "/charge-notes": (s, _q, body) => {
+    const t = body?.transaction;
+    if (!t) throw new Error("Charge not found");
+    const key = chargeNoteKey(t);
+    const next = setChargeNote({ entries: s.charge_notes ?? [] }, key, body?.text ?? "");
+    s.charge_notes = next.entries;
+    return { ok: true, key, text: chargeNotesMap(next.entries).get(key) ?? "" };
   },
 };
 

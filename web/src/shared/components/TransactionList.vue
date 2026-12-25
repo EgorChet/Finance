@@ -49,6 +49,7 @@
               class="tx-amount-secondary"
               :class="{ 'tx-row-amount--refund': row.tx.charge_amount < 0 }"
             >{{ row.amountParts.secondary }}</span>
+            <span v-if="row.note" class="tx-row-note">{{ row.note }}</span>
           </span>
         </component>
       </section>
@@ -76,8 +77,13 @@
                 {{ sheetRow.dateLabel }}<span v-if="sheetRow.category"> · {{ catName(sheetRow.category) }}</span>
               </div>
               <div v-if="sheetRow.reimbursementLabel" class="tx-sheet-note">{{ sheetRow.reimbursementLabel }}</div>
+              <div v-if="sheetRow.note" class="tx-sheet-usernote">{{ sheetRow.note }}</div>
             </div>
             <div class="tx-sheet-actions">
+              <button v-if="adjustable" type="button" class="tx-sheet-action" @click="openNote">
+                <span class="tx-sheet-action-title">{{ sheetRow.note ? t("Edit note") : t("Add a note") }}</span>
+                <span class="tx-sheet-action-hint">{{ t("In your own words, e.g. a cozy cafe near the Colosseum") }}</span>
+              </button>
               <button v-if="adjustable" type="button" class="tx-sheet-action" @click="openCategory">
                 <span class="tx-sheet-action-title">{{ sheetRow.tx.category_override ? t("Category: {name}", { name: catName(sheetRow.category) }) : t("Change category") }}</span>
                 <span class="tx-sheet-action-hint">
@@ -127,6 +133,40 @@
           @click="pickCategory(draftCategory)"
         >
           {{ savingCategory ? t("Saving…") : t("Save") }}
+        </button>
+      </template>
+    </BottomSheet>
+
+    <BottomSheet :open="!!noteRow" :title="noteRow ? noteRow.merchant : ''" @close="noteRow = null">
+      <template v-if="noteRow">
+        <p class="tx-cat-meta">{{ formatChargeAmount(noteRow.tx) }} · {{ formatTransactionDate(noteRow.tx.date) }}</p>
+        <label class="sheet-field">
+          <span class="sheet-field__label">{{ t("Note") }}</span>
+          <textarea
+            v-model="noteDraft"
+            class="tx-note-input"
+            rows="3"
+            :maxlength="CHARGE_NOTE_MAX_LENGTH"
+            enterkeyhint="done"
+            autocomplete="off"
+            :placeholder="t('e.g. a cozy cafe near the Colosseum')"
+            @keydown.enter.exact.prevent="saveNote"
+          />
+          <span class="sheet-field__hint">{{ t("It stays with this charge, also when the statement is uploaded again.") }}</span>
+        </label>
+        <p v-if="noteError" class="tx-cat-error">{{ noteError }}</p>
+      </template>
+      <template v-if="noteRow" #footer>
+        <button v-if="noteRow.note" type="button" class="btn" :disabled="noteSaving" @click="removeNote">
+          {{ t("Remove note") }}
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="noteSaving || !noteDraft.trim() || noteDraft.trim() === noteRow.note"
+          @click="saveNote"
+        >
+          {{ noteSaving ? t("Saving…") : t("Save") }}
         </button>
       </template>
     </BottomSheet>
@@ -219,7 +259,7 @@
 
 <script setup lang="ts">
 import { catName, dateTag, t, t as i18n } from "@/shared/i18n";
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import type { Transaction } from "@/shared/types";
 import { chargeAmountParts, formatChargeAmount, formatIls, formatIlsWhole, formatTransactionDate } from "@/shared/utils/format";
 import BottomSheet from "@/shared/components/BottomSheet.vue";
@@ -242,6 +282,8 @@ import { invalidateAllDataCaches, invalidateSpendingDataCaches } from "@/shared/
 import { emitSpendingRefresh } from "@/features/spending/composables/useSpendingRefresh";
 import { transactionKey } from "@/shared/utils/transactionKey";
 import { HOLD_NOTE, isHold } from "@/shared/utils/holds";
+import { useChargeNotesStore } from "@/shared/stores/chargeNotes";
+import { CHARGE_NOTE_MAX_LENGTH, cleanChargeNoteText } from "@core/spending/chargeNotes";
 
 type SortKey = "date" | "merchant" | "category" | "amount";
 
@@ -283,6 +325,10 @@ const emit = defineEmits<{
 }>();
 
 const actingKey = computed(() => props.adjustingKey || props.excludingKey);
+
+// Your own words on a charge ("a cozy cafe near the Colosseum"), shown under it in every list.
+const chargeNotes = useChargeNotesStore();
+onMounted(() => void chargeNotes.ensure());
 
 const showAll = ref(false);
 const currentPage = ref(1);
@@ -359,6 +405,7 @@ const visibleRows = computed(() => {
     amount: t.effective_amount ?? t.charge_amount,
     amountParts: chargeAmountParts(t),
     adjustLabel: t.reimbursement ? "Edit split" : "Split",
+    note: chargeNotes.noteFor(t),
     reimbursementLabel: t.reimbursement
       ? t.reimbursement_note?.startsWith(HOLD_NOTE)
         ? i18n("hold {total} · counted as {amount}", { total: formatIls(t.charge_amount), amount: formatIls(t.charge_amount - t.reimbursement) })
@@ -583,6 +630,53 @@ async function saveRegular() {
   } finally {
     regularSaving.value = false;
   }
+}
+
+// ── Note: your own words on one charge ──
+const noteRow = ref<TxRow | null>(null);
+const noteDraft = ref("");
+const noteSaving = ref(false);
+const noteError = ref("");
+
+function openNote() {
+  noteRow.value = sheetRow.value;
+  noteDraft.value = sheetRow.value?.note ?? "";
+  noteError.value = "";
+  closeSheet();
+}
+
+async function writeNote(text: string) {
+  const row = noteRow.value;
+  if (!row || noteSaving.value) return;
+  const previous = row.note;
+  const clean = cleanChargeNoteText(text);
+  if (clean === previous) {
+    noteRow.value = null;
+    return;
+  }
+  noteSaving.value = true;
+  noteError.value = "";
+  try {
+    await chargeNotes.save(row.tx, clean);
+    noteRow.value = null;
+    showToast(clean ? t("Note saved") : t("Note removed"), {
+      label: t("Undo"),
+      run: () => void chargeNotes.save(row.tx, previous).catch(() => undefined),
+    });
+  } catch (e) {
+    noteError.value = friendlyError(e);
+  } finally {
+    noteSaving.value = false;
+  }
+}
+
+function saveNote() {
+  if (!noteDraft.value.trim()) return;
+  void writeNote(noteDraft.value);
+}
+
+function removeNote() {
+  void writeNote("");
 }
 
 function openCategory() {
