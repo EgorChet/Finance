@@ -25,6 +25,7 @@ const ALLOWED: Record<Method, RegExp[]> = {
     /^\/rules$/,
     /^\/fixed-charges$/,
     /^\/extra-charges$/,
+    /^\/charge-notes$/,
     /^\/living-budget$/,
     /^\/exclusions$/,
     /^\/adjustments$/,
@@ -52,6 +53,7 @@ const ALLOWED: Record<Method, RegExp[]> = {
     /^\/upload\/jobs$/,
     /^\/extra-charges$/,
     /^\/extra-charges\/remove$/,
+    /^\/charge-notes$/,
   ],
   PUT: [/^\/fixed-charges$/, /^\/living-budget$/, /^\/review\/progress$/, /^\/settings$/],
 };

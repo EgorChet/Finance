@@ -14,6 +14,7 @@ Object.assign(process.env, {
   AUTH_PASSWORD_JULIA: "member-throwaway",
   AUTH_LABELS: "Owner,Member",
   AUTH_SECRET: "test",
+  ASSISTANT_KEY: "assistant-throwaway",
   ANALYZER_URL: "http://127.0.0.1:9",
   KAS_BALANCE: "987654",
   FXCN_LOTS: "765",
@@ -116,6 +117,33 @@ test("bad input is a 400 with a JSON error, never a hang", async () => {
     assert.ok(!r.text.includes("node_modules"), "no stack trace");
   }
   assert.equal((await call("GET", "/api/home-data?pace_months=abc", owner)).status, 200);
+});
+
+test("the assistant key reads, writes and removes charge notes, and nothing beyond its list", async () => {
+  const key = { "X-Assistant-Key": "assistant-throwaway" };
+  const notes = async () => (await call("GET", "/api/charge-notes", undefined, undefined, key)).body;
+  const save = (body: unknown) => call("POST", "/api/charge-notes", undefined, body, key);
+  assert.equal((await call("GET", "/api/charge-notes", undefined, undefined, { "X-Assistant-Key": "wrong" })).status, 401);
+
+  // A second-card charge: the note is filed under the row the app builds from it ("card · merchant").
+  const charge = { id: "XC|2026-03-14|CAFE ROMA|12.5|EUR|1", card: "XC", date: "2026-03-14", merchant: "CAFE ROMA", name_en: "Cafe Roma", amount: 12.5, currency: "EUR", charge_ils: 47.1, status: "pending" as const, category_en: "Tourism" };
+  const { chargeNoteKey } = await import("../../core/spending/chargeNotes.js");
+  const { extraChargeTransaction } = await import("../../core/spending/extraCharges.js");
+  const transaction = { date: charge.date, merchant_he: `${charge.card} · ${charge.merchant}`, amount: charge.amount };
+  const saved = await save({ transaction, text: "cozy cafe" });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.key, chargeNoteKey(extraChargeTransaction(charge)));
+  assert.deepEqual((await notes()).entries.map((e: any) => [e.key, e.text]), [["2026-03-14|XC · CAFE ROMA|12.50", "cozy cafe"]]);
+
+  // A new text replaces the old one, a request without text changes nothing, empty text removes the note.
+  await save({ key: saved.body.key, text: "tea for two" });
+  assert.equal((await save({ transaction })).status, 400);
+  assert.equal((await notes()).entries[0].text, "tea for two");
+  await save({ transaction, text: "" });
+  assert.equal((await notes()).total, 0);
+
+  assert.equal((await call("GET", "/api/trips", undefined, undefined, key)).status, 403);
+  assert.equal((await call("POST", "/api/charge-notes/remove", undefined, {}, key)).status, 403);
 });
 
 test("a request without a JSON body never wipes the rules", async () => {
