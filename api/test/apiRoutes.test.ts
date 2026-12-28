@@ -64,7 +64,7 @@ before(async () => {
 after(() => server.close());
 
 test("no token, no data", async () => {
-  for (const url of ["/api/months", "/api/home-data", "/api/payslips", "/api/investments", "/api/kaspa", "/api/rules", "/api/trips", "/api/charge-notes"]) {
+  for (const url of ["/api/months", "/api/home-data", "/api/payslips", "/api/investments", "/api/kaspa", "/api/rules", "/api/trips", "/api/trip-photos", "/api/charge-notes"]) {
     assert.equal((await call("GET", url)).status, 401, url);
   }
 });
@@ -109,6 +109,9 @@ test("bad input is a 400 with a JSON error, never a hang", async () => {
     ["POST", "/api/trips", {}],
     ["POST", "/api/trips", { trip: { id: "t", name: "", start: "x", end: "y" } }],
     ["POST", "/api/trips/remove", { id: 5 }],
+    ["POST", "/api/trip-photos", {}],
+    ["POST", "/api/trip-photos", { id: "t" }],
+    ["POST", "/api/trip-photos", { id: "t", photo: "https://example.com/a.jpg" }],
   ];
   for (const [method, url, body] of cases) {
     const r = await call(method, url, owner, body);
@@ -143,6 +146,7 @@ test("the assistant key reads, writes and removes charge notes, and nothing beyo
   assert.equal((await notes()).total, 0);
 
   assert.equal((await call("GET", "/api/trips", undefined, undefined, key)).status, 403);
+  assert.equal((await call("GET", "/api/trip-photos", undefined, undefined, key)).status, 403);
   assert.equal((await call("POST", "/api/charge-notes/remove", undefined, {}, key)).status, 403);
 });
 
@@ -183,6 +187,32 @@ test("changes sent at the same moment are all kept", async () => {
   assert.equal((await call("GET", "/api/adjustments", owner)).body.total, n);
   const rules = (await call("GET", "/api/rules", owner)).body;
   assert.equal(Object.keys(rules).filter((k) => k.startsWith("shop")).length, n);
+});
+
+test("a trip's photo: set, kept when the trip is saved, removed by hand and with the trip", async () => {
+  const photo = (mark: string) => `data:image/jpeg;base64,/9j/${mark.repeat(40)}`;
+  const photos = async () => (await call("GET", "/api/trip-photos", owner)).body.photos;
+  const set = (id: string, value: string | null) => call("POST", "/api/trip-photos", owner, { id, photo: value });
+  const trip = (id: string, name: string) => ({ id, name, start: "2026-02-01", end: "2026-02-05", include: [], exclude: [] });
+  for (const id of ["pic-a", "pic-b"]) await call("POST", "/api/trips", owner, { trip: trip(id, id) });
+
+  assert.deepEqual(await photos(), {});
+  assert.equal((await set("no-such-trip", photo("A"))).status, 404);
+  await Promise.all([set("pic-a", photo("A")), set("pic-b", photo("B"))]);
+  assert.deepEqual(await photos(), { "pic-a": photo("A"), "pic-b": photo("B") });
+
+  // The trip itself never carries the photo, and saving it does not touch the photo.
+  const saved = await call("POST", "/api/trips", owner, { trip: trip("pic-a", "Renamed") });
+  assert.ok(!saved.text.includes("data:image"));
+  assert.equal((await photos())["pic-a"], photo("A"));
+
+  await set("pic-a", photo("C"));
+  assert.equal((await photos())["pic-a"], photo("C"));
+  await set("pic-a", null);
+  assert.deepEqual(await photos(), { "pic-b": photo("B") });
+  await call("POST", "/api/trips/remove", owner, { id: "pic-b" });
+  assert.deepEqual(await photos(), {});
+  await call("POST", "/api/trips/remove", owner, { id: "pic-a" });
 });
 
 test("a sleeping analyzer is a clear 503 on Sync, not a hanging request", async () => {

@@ -69,8 +69,9 @@ import { loadLivingBudgetData, loadLivingBudgetSegments, saveLivingBudget, valid
 import { ensureAuxCachesFresh } from "../middleware/auxCache.js";
 import { loadExtraCharges, parseExtraChargesBody, removeExtraCharges, saveExtraCharges } from "../services/extraCharges.js";
 import { chargeNoteKeyFromBody, listChargeNotes, saveChargeNote } from "../services/chargeNotes.js";
-import { loadTrips, removeTrip, saveTrip } from "../services/trips.js";
+import { loadTripPhotos, loadTrips, removeTrip, saveTrip, saveTripPhoto } from "../services/trips.js";
 import { normalizeTrip } from "../../../core/spending/trips.js";
+import { isTripPhoto } from "../../../core/spending/tripPhotos.js";
 import { getKaspaHistory, getKaspaQuote } from "../services/kaspaPrice.js";
 import { mergeInvestments, withAllTime } from "../services/investment.js";
 import { ownerOnly } from "./payslips.js";
@@ -442,6 +443,29 @@ router.post("/trips/remove", async (req, res) => {
   }
   const result = await removeTrip(id.trim());
   res.json({ ok: true, removed: result.removed, trips: result.trips });
+});
+
+/** Trip photos: read apart from the trips, so screens that only need names and dates stay light. */
+router.get("/trip-photos", async (_req, res) => {
+  res.json({ photos: await loadTripPhotos() });
+});
+
+/** Set a trip's photo, or remove it with `photo: null`. */
+router.post("/trip-photos", async (req, res) => {
+  const { id, photo } = (req.body ?? {}) as { id?: unknown; photo?: unknown };
+  if (typeof id !== "string" || !id.trim()) {
+    res.status(400).json({ error: "id required" });
+    return;
+  }
+  if (photo !== null && !isTripPhoto(photo)) {
+    res.status(400).json({ error: "photo must be a small JPEG data URL, or null to remove it" });
+    return;
+  }
+  if (!(await saveTripPhoto(id.trim(), photo))) {
+    res.status(404).json({ error: "No such trip" });
+    return;
+  }
+  res.json({ ok: true });
 });
 
 /** Regular charges (bills / subscriptions set aside until they post): lines switched off, hand-set amounts. */

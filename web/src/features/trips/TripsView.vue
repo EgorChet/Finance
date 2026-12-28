@@ -7,12 +7,17 @@
     <template v-else-if="openTrip && openSummary">
       <button type="button" class="trips-back" @click="closeTrip">‹ {{ t("All trips") }}</button>
       <section class="find-summary">
-        <p class="find-summary-label">{{ openTrip.name }} · {{ datesLabel(openTrip) }}</p>
-        <p class="find-summary-total">{{ totalLabel(openSummary) }}</p>
-        <p class="find-summary-meta">
-          {{ t("{n} {n|charge|charges}", { n: openSummary.count }) }}
-          <template v-if="openSummary.pending"> · {{ t("{n} not posted yet", { n: openSummary.pending }) }}</template>
-        </p>
+        <div class="trips-head">
+          <TripAvatar :photo="tripsStore.photos[openTrip.id]" large />
+          <div class="trips-head-text">
+            <p class="find-summary-label">{{ openTrip.name }} · {{ datesLabel(openTrip) }}</p>
+            <p class="find-summary-total">{{ totalLabel(openSummary) }}</p>
+            <p class="find-summary-meta">
+              {{ t("{n} {n|charge|charges}", { n: openSummary.count }) }}
+              <template v-if="openSummary.pending"> · {{ t("{n} not posted yet", { n: openSummary.pending }) }}</template>
+            </p>
+          </div>
+        </div>
         <button v-if="canEdit" type="button" class="btn btn-edit trips-edit" @click="editTrip(openTrip)">{{ t("Edit trip") }}</button>
       </section>
 
@@ -60,7 +65,7 @@
       <ul v-else class="pd-cats find-cats">
         <li v-for="row in rows" :key="row.trip.id">
           <button type="button" class="pd-cat find-cat" @click="openTripById(row.trip.id)">
-            <CategoryIcon category="Tourism" />
+            <TripAvatar :photo="tripsStore.photos[row.trip.id]" />
             <span class="pd-cat-body">
               <span class="pd-cat-top">
                 <span class="pd-cat-name">{{ row.trip.name }}</span>
@@ -89,6 +94,7 @@
       @delete="deleteDraft"
     >
       <template v-if="draft">
+        <TripPhotoField :key="draft.trip.id" ref="photoField" :photo="tripsStore.photos[draft.trip.id]" />
         <label class="sheet-field">
           <span class="sheet-field__label">{{ t("Trip name") }}</span>
           <input v-model="draft.name" class="input" maxlength="80" :placeholder="t('e.g. Italy 2026')" enterkeyhint="done" />
@@ -133,6 +139,8 @@ import { transactionKey } from "@/shared/utils/transactionKey";
 import type { Transaction } from "@/shared/types";
 import { newTripId, normalizeTrip, tripSummary, tripTransactions, type Trip, type TripSummary } from "@core/spending/trips";
 import { TOURISM } from "@core/spending/tourism";
+import TripAvatar from "./components/TripAvatar.vue";
+import TripPhotoField from "./components/TripPhotoField.vue";
 import { useTripsStore } from "./stores/trips";
 
 const auth = useAuthStore();
@@ -190,6 +198,7 @@ type Draft = { isNew: boolean; trip: Trip; name: string; start: string; end: str
 const draft = ref<Draft | null>(null);
 const draftError = ref("");
 const saving = ref(false);
+const photoField = ref<InstanceType<typeof TripPhotoField> | null>(null);
 
 function todayIso(): string {
   const d = referenceDate(auth.isDemo, auth.demoAsOf);
@@ -219,7 +228,9 @@ async function saveDraft() {
   saving.value = true;
   draftError.value = "";
   try {
+    const photo = photoField.value?.change();
     await tripsStore.save(trip, auth.token || undefined);
+    if (photo !== undefined) await tripsStore.savePhoto(trip.id, photo, auth.token || undefined);
     draft.value = null;
     showToast(t("Saved"), undefined, 2500);
     if (d.isNew) openTripById(trip.id);
@@ -257,6 +268,8 @@ async function load(options: { background?: boolean } = {}) {
   const demo = auth.isDemo;
   const token = auth.token || undefined;
   if (!options.background) error.value = "";
+  // Not waited for, and no error of its own: without photos the trips show their icon.
+  void tripsStore.loadPhotos(demo, token).catch(() => undefined);
   try {
     const [bundle, report] = await Promise.all([
       homeData.load(demo, token),

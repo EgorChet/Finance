@@ -517,6 +517,15 @@ export async function removeTrip(id: string, token?: string) {
   );
 }
 
+export async function fetchTripPhotos(demo: boolean, token?: string) {
+  return get<{ photos: Record<string, string> }>(`${prefix(demo)}/trip-photos`, token);
+}
+
+/** `photo` null removes it. */
+export async function saveTripPhoto(id: string, photo: string | null, token?: string) {
+  return post<{ ok: boolean }>(`${prefix(false)}/trip-photos`, { id, photo }, token);
+}
+
 export async function fetchExclusions(demo: boolean, token?: string) {
   return get<{ entries: ExcludedItem[]; total: number }>(`${prefix(demo)}/exclusions`, token);
 }

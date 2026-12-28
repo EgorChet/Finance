@@ -35,7 +35,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 const { addExclusion, loadExcludedKeys } = await import("../src/services/exclusions.js");
 const { setMonthEstimate } = await import("../src/services/livingBudget.js");
 const { saveChargeNote, listChargeNotes } = await import("../src/services/chargeNotes.js");
-const { saveTrip, removeTrip } = await import("../src/services/trips.js");
+const { saveTrip, removeTrip, saveTripPhoto, loadTripPhotos } = await import("../src/services/trips.js");
 const { ensureAuxCachesFresh } = await import("../src/middleware/auxCache.js");
 const { reanalyzeStored } = await import("../src/services/reanalyze.js");
 const { readStatements, updateStatements } = await import("../src/storage/index.js");
@@ -64,6 +64,8 @@ test("a failed read stops the save and keeps what is stored", async () => {
     await assert.rejects(saveChargeNote("2026-01-01|a|1.00", "x"));
     await assert.rejects(saveTrip({ id: "t", name: "T", start: "2026-01-01", end: "2026-01-02", include: [], exclude: [] }));
     await assert.rejects(removeTrip("t"));
+    await assert.rejects(loadTripPhotos());
+    await assert.rejects(saveTripPhoto("t", null));
   });
   assert.equal(writes, before);
   // The estimate is added to the stored budget even when nothing was cached yet.

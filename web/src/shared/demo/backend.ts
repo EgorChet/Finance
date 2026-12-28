@@ -10,6 +10,7 @@ import { effectiveSpend } from "@core/utils/transaction";
 import { defaultPaceSettings, type PaceSettings } from "@core/spending/paceSettings";
 import type { RegularChargeOverrides } from "@core/spending/regularCharges";
 import { normalizeTrip, upsertTrip, type Trip } from "@core/spending/trips";
+import { isTripPhoto, withTripPhoto } from "@core/spending/tripPhotos";
 import type { ConfiguredCharge } from "@/features/household/utils/fixedCharges";
 import type { LivingBudgetMonthTopup, LivingBudgetSegment } from "@/features/household/utils/livingBudget";
 import type { MerchantRules, MonthItem, SpendingReport, Transaction } from "@/shared/types";
@@ -44,6 +45,7 @@ interface DemoState {
   deleted_months: string[];
   settings: PaceSettings;
   trips: Trip[];
+  trip_photos: Record<string, string>;
 }
 
 function today(): string {
@@ -75,6 +77,7 @@ function initialState(): DemoState {
     deleted_months: [],
     settings: { ...defaultPaceSettings(), cycle_day: DEMO_CYCLE_DAY },
     trips: [],
+    trip_photos: {},
   };
   if (starter.transfer) {
     state.exclusions[transactionKey(starter.transfer)] = { note: "Moved to savings — not spending", added_at: now, tx: starter.transfer };
@@ -340,6 +343,7 @@ const GET: Record<string, Handler> = {
   },
   "/fixed-charges": (s) => ({ charges: s.fixed_charges }),
   "/trips": (s) => ({ trips: s.trips ?? [] }),
+  "/trip-photos": (s) => ({ photos: s.trip_photos }),
   "/living-budget": (s) => s.living_budget,
   "/regular-charges": (s) => ({ overrides: s.regular_charges }),
   "/rules": (s) => s.rules,
@@ -410,7 +414,13 @@ const WRITE: Record<string, Handler> = {
   "/trips/remove": (s, _q, body) => {
     const before = (s.trips ?? []).length;
     s.trips = (s.trips ?? []).filter((t) => t.id !== body?.id);
+    s.trip_photos = withTripPhoto(s.trip_photos, String(body?.id), null);
     return { ok: true, removed: s.trips.length !== before, trips: s.trips };
+  },
+  "/trip-photos": (s, _q, body) => {
+    if (body?.photo !== null && !isTripPhoto(body?.photo)) throw new Error("photo must be a small JPEG data URL, or null to remove it");
+    s.trip_photos = withTripPhoto(s.trip_photos, String(body?.id), body.photo);
+    return { ok: true };
   },
   "/regular-charges": (s, _q, body) => {
     s.regular_charges = body?.overrides ?? {};

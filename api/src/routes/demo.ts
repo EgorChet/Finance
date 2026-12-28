@@ -236,6 +236,14 @@ router.post("/trips/remove", (_req, res) => {
   res.status(403).json({ error: "Trips are not saved in demo mode" });
 });
 
+router.get("/trip-photos", (_req, res) => {
+  res.json({ photos: {}, demo: true });
+});
+
+router.post("/trip-photos", (_req, res) => {
+  res.status(403).json({ error: "Trips are not saved in demo mode" });
+});
+
 router.get("/exclusions", (_req, res) => {
   res.json({ ...demoExclusions(), demo: true });
 });
