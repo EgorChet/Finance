@@ -23,8 +23,8 @@ test("setting and removing one photo leaves the others", () => {
 });
 
 test("a photo starts as its largest centred square", () => {
-  assert.deepEqual(cropRect(portrait, centreCrop(portrait)), { left: 0, top: 300, side: 1000 });
-  assert.deepEqual(cropRect({ width: 1600, height: 1000 }, centreCrop({ width: 1600, height: 1000 })), { left: 300, top: 0, side: 1000 });
+  assert.deepEqual(cropRect(portrait, centreCrop(portrait)), { left: 0, top: 300, width: 1000, height: 1000 });
+  assert.deepEqual(cropRect({ width: 1600, height: 1000 }, centreCrop({ width: 1600, height: 1000 })), { left: 300, top: 0, width: 1000, height: 1000 });
 });
 
 test("dragging moves the photo with the finger and stops at its edge", () => {
@@ -39,16 +39,28 @@ test("dragging moves the photo with the finger and stops at its edge", () => {
 test("zoom keeps the point under the fingers, and its limits", () => {
   const start = centreCrop(portrait);
   const point = (crop: typeof start, fx: number, fy: number) => {
-    const { left, top, side } = cropRect(portrait, crop);
-    return [left + fx * side, top + fy * side];
+    const { left, top, width, height } = cropRect(portrait, crop);
+    return [left + fx * width, top + fy * height];
   };
   const zoomed = zoomCrop(portrait, start, 2, 0.25, 0.75);
-  assert.equal(cropRect(portrait, zoomed).side, 500);
+  assert.equal(cropRect(portrait, zoomed).width, 500);
   assert.deepEqual(point(zoomed, 0.25, 0.75), point(start, 0.25, 0.75));
   assert.equal(zoomCrop(portrait, start, 99).zoom, MAX_PHOTO_ZOOM);
   assert.deepEqual(zoomCrop(portrait, zoomed, 0.1).zoom, 1);
   // Zooming out near an edge: still nothing but photo in the frame.
-  const corner = clampCrop(portrait, { x: 0, y: 0, zoom: 4 });
-  assert.deepEqual(cropRect(portrait, corner), { left: 0, top: 0, side: 250 });
-  assert.deepEqual(cropRect(portrait, zoomCrop(portrait, corner, 1)), { left: 0, top: 0, side: 1000 });
+  const corner = clampCrop(portrait, { x: 0, y: 0, zoom: 4, aspect: 1 });
+  assert.deepEqual(cropRect(portrait, corner), { left: 0, top: 0, width: 250, height: 250 });
+  assert.deepEqual(cropRect(portrait, zoomCrop(portrait, corner, 1)), { left: 0, top: 0, width: 1000, height: 1000 });
+});
+
+test("a frame in the card's shape keeps that shape and stays inside the photo", () => {
+  const card = 4 / 3;
+  // A tall photo: full width, the middle of its height. A wide one: full height.
+  assert.deepEqual(cropRect({ width: 1200, height: 1600 }, centreCrop({ width: 1200, height: 1600 }, card)), { left: 0, top: 350, width: 1200, height: 900 });
+  assert.deepEqual(cropRect({ width: 2000, height: 900 }, centreCrop({ width: 2000, height: 900 }, card)), { left: 400, top: 0, width: 1200, height: 900 });
+  const tall = { width: 1200, height: 1600 };
+  let crop = zoomCrop(tall, centreCrop(tall, card), 2, 0, 1);
+  assert.deepEqual(cropRect(tall, crop), { left: 0, top: 800, width: 600, height: 450 });
+  crop = panCrop(tall, crop, -9, -9);
+  assert.deepEqual(cropRect(tall, crop), { left: 600, top: 1150, width: 600, height: 450 });
 });

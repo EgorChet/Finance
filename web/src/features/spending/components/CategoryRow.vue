@@ -21,6 +21,7 @@
         <span class="cat-row-pct">{{ pct }}%</span>
       </span>
       </span>
+      <span v-if="chevron" class="pd-cat-chevron" :class="{ 'pd-cat-chevron--open': open }" aria-hidden="true">›</span>
     </button>
 
     <div v-if="open" class="cat-row-body">
@@ -63,13 +64,15 @@ const props = withDefaults(
     count?: number;
     open: boolean;
     nested?: boolean;
+    /** An arrow that shows the row opens. */
+    chevron?: boolean;
     result?: CategoryCompareResult | null;
     currentLabel?: string;
     lastLabel?: string;
     pointLabel?: string;
     anchorId?: string;
   }>(),
-  { nested: false, result: null, currentLabel: "This cycle", lastLabel: "Last cycle", pointLabel: "" },
+  { nested: false, chevron: false, result: null, currentLabel: "This cycle", lastLabel: "Last cycle", pointLabel: "" },
 );
 
 const emit = defineEmits<{ toggle: [] }>();

@@ -1,6 +1,6 @@
 <template>
   <div>
-    <div class="tx-list-header">
+    <div v-if="title || showSort" class="tx-list-header">
       <strong v-if="title">{{ t(title) }}</strong>
       <div v-if="showSort" class="tx-list-sort">
         <button
@@ -264,7 +264,7 @@
     >
       {{ t("Show recent {n}", { n: defaultLimit }) }}
     </button>
-    <p v-else-if="total > 0 && total <= defaultLimit" style="color: var(--text-muted); font-size: 0.85rem; margin-top: 0.5rem">
+    <p v-else-if="total > 0 && total <= defaultLimit" class="tx-list-count">
       {{ t("{n} {n|charge|charges}", { n: total }) }}
     </p>
   </div>
@@ -293,7 +293,7 @@ import { customRuleKey, type RegularChargeOverrides } from "@core/spending/regul
 import { useAuthStore } from "@/shared/stores/auth";
 import TripPicker from "@/features/trips/components/TripPicker.vue";
 import { useTripsStore } from "@/features/trips/stores/trips";
-import { tripDatesLabel } from "@/features/trips/utils/tripDates";
+import { tripDatesLabel } from "@/features/trips/utils/tripLabels";
 import { extraChargeCard, isCashCharge } from "@core/spending/extraCharges";
 import { txTourismSubcategory } from "@core/spending/tourism";
 import { inTrip, setTripMembership, tripsWithTransaction, type Trip } from "@core/spending/trips";
@@ -518,7 +518,6 @@ function openSheet(row: TxRow) {
   if (props.adjustable) {
     const auth = useAuthStore();
     void tripsStore.load(auth.isDemo, auth.token || undefined).catch(() => undefined);
-    void tripsStore.loadPhotos(auth.isDemo, auth.token || undefined).catch(() => undefined);
   }
 }
 
@@ -551,6 +550,8 @@ function openTrips() {
   tripError.value = "";
   closeSheet();
   if (trips.value.length > 1) {
+    const auth = useAuthStore();
+    void tripsStore.loadPhotos(auth.isDemo, auth.token || undefined).catch(() => undefined);
     tripRow.value = row;
     return;
   }

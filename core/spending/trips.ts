@@ -4,7 +4,7 @@ import { effectiveSpend } from "../utils/transaction.js";
 import { roundMoney } from "../utils/format.js";
 import { isConfiguredChargeTransaction } from "../household/householdBudget.js";
 import { extraChargeId, isExtraChargeTransaction } from "./extraCharges.js";
-import { tourismBreakdown, type TourismGroupRow } from "./tourism.js";
+import { TOURISM, txTourismGroup, txTourismSubcategory } from "./tourism.js";
 
 /**
  * A trip: a name and the days away. Its charges come from any card:
@@ -88,30 +88,81 @@ export interface TripSummary {
   count: number;
   /** Charges whose shekel amount is still the bank's estimate. */
   pending: number;
-  categories: { category: string; total: number; count: number }[];
-  /** Tourism by subcategory; empty when no charge has one. */
-  tourism: TourismGroupRow[];
 }
 
 export function tripSummary(trip: Trip, transactions: TripTx[]): TripSummary {
   const list = transactions.filter((tx) => inTrip(tx, trip));
-  const byCat = new Map<string, { total: number; count: number }>();
-  let total = 0;
-  let pending = 0;
-  for (const tx of list) {
-    const spend = effectiveSpend(tx as Transaction);
-    total += spend;
-    if (tx.charge_estimated) pending += 1;
-    const cat = rollupCategory(txCategory(tx));
-    const row = byCat.get(cat) ?? { total: 0, count: 0 };
-    row.total += spend;
-    row.count += 1;
-    byCat.set(cat, row);
+  return {
+    total: spendOf(list),
+    count: list.length,
+    pending: list.filter((tx) => tx.charge_estimated).length,
+  };
+}
+
+function spendOf(list: TripTx[]): number {
+  return roundMoney(list.reduce((sum, tx) => sum + effectiveSpend(tx as Transaction), 0));
+}
+
+export interface TripKindRow<T> {
+  /** A travel kind ("Coffee"), or the group's own name for its charges without a kind. */
+  kind: string;
+  total: number;
+  count: number;
+  transactions: T[];
+}
+
+export interface TripGroupRow<T> {
+  key: string;
+  category: string;
+  /** Travel group ("Food"); null for a plain category and for Tourism charges without a subcategory. */
+  group: string | null;
+  total: number;
+  count: number;
+  transactions: T[];
+  /** Biggest first; empty when there is nothing to choose between (one kind, or none named). */
+  kinds: TripKindRow<T>[];
+}
+
+/**
+ * What a trip's money went on, biggest first. Nearly everything in a trip is Tourism, so its groups stand
+ * on the first level next to the other categories; Tourism charges without a subcategory come last when
+ * others have one. A category that is also a travel group ("Transport") joins that group's row.
+ * Every charge given is in exactly one row, so the rows add up to the trip's total.
+ */
+export function tripBreakdown<T extends TripTx>(tripCharges: T[]): TripGroupRow<T>[] {
+  const travelGroups = new Set(tripCharges.map(txTourismGroup).filter((g): g is string => g !== null));
+  const rows = new Map<string, { category: string; group: string | null; transactions: T[] }>();
+  for (const tx of tripCharges) {
+    const category = rollupCategory(txCategory(tx));
+    const group = txTourismGroup(tx) ?? (travelGroups.has(category) ? category : null);
+    const key = group ? `travel:${group}` : `category:${category}`;
+    const row = rows.get(key) ?? { category: group ? TOURISM : category, group, transactions: [] };
+    row.transactions.push(tx);
+    rows.set(key, row);
   }
-  const categories = [...byCat.entries()]
-    .map(([category, v]) => ({ category, total: roundMoney(v.total), count: v.count }))
+  const unsorted = (row: { category: string; group: string | null }) =>
+    travelGroups.size > 0 && row.category === TOURISM && row.group === null;
+  return [...rows.entries()]
+    .map(([key, row]) => ({
+      key,
+      ...row,
+      total: spendOf(row.transactions),
+      count: row.transactions.length,
+      kinds: row.group ? kindRows(row.group, row.transactions) : [],
+    }))
+    .sort((a, b) => Number(unsorted(a)) - Number(unsorted(b)) || b.total - a.total);
+}
+
+function kindRows<T extends TripTx>(group: string, transactions: T[]): TripKindRow<T>[] {
+  const kinds = new Map<string, T[]>();
+  for (const tx of transactions) {
+    const kind = txTourismSubcategory(tx) ?? group;
+    kinds.set(kind, [...(kinds.get(kind) ?? []), tx]);
+  }
+  if (kinds.size < 2) return [];
+  return [...kinds.entries()]
+    .map(([kind, list]) => ({ kind, total: spendOf(list), count: list.length, transactions: list }))
     .sort((a, b) => b.total - a.total);
-  return { total: roundMoney(total), count: list.length, pending, categories, tourism: tourismBreakdown(list) };
 }
 
 /** Trips that hold this charge (on their own or by hand). */

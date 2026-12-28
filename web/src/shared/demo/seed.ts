@@ -9,6 +9,8 @@
  */
 import type { Transaction, MerchantRules } from "@/shared/types";
 import type { ConfiguredCharge } from "@/features/household/utils/fixedCharges";
+import { extraChargeTransaction } from "@core/spending/extraCharges";
+import type { Trip } from "@core/spending/trips";
 import type { LivingBudgetMonthTopup, LivingBudgetSegment } from "@/features/household/utils/livingBudget";
 
 export const DEMO_CYCLE_DAY = 10;
@@ -215,6 +217,51 @@ function dayCharges(date: string): Transaction[] {
   return out;
 }
 
+/** The demo's trip abroad: how many cycles ago, and its days (after the cycle's 10th). */
+const TRIP_CYCLES_AGO = 4;
+const TRIP_DAYS = { first: 6, last: 9 };
+const EUR_RATE = 3.95;
+
+/** [day after the 10th, shop, euros, subcategory, paid in cash] */
+const TRIP_CHARGES: [number, string, number, string?, boolean?][] = [
+  [6, "Airport Express", 14, "Trains"],
+  [6, "Corner Tavern", 46.5, "Restaurant"],
+  [6, "Mini Market", 11.2, "Groceries"],
+  [7, "Morning Bar", 5.4, "Coffee"],
+  [7, "City Museum", 32, "Entertainment"],
+  [7, "Old Town Pizza", 27, "Restaurant", true],
+  [7, "Metro Tickets", 8, "City transport"],
+  [8, "Morning Bar", 6.1, "Coffee"],
+  [8, "Design Shop", 58, "Shopping"],
+  [8, "Terrace Aperitivo", 24, "Aperitivo"],
+  [8, "Street Souvenirs", 12, undefined, true],
+  [9, "Station Cafe", 4.8, "Coffee", true],
+  [9, "Airport Express", 14, "Trains"],
+];
+
+function tripCharges(cycleStart: string): Transaction[] {
+  return TRIP_CHARGES.map(([day, merchant, euros, subcategory_en, cash], i) =>
+    extraChargeTransaction({
+      id: `demo-trip-${i}`,
+      card: cash ? "CASH" : "Card 2",
+      date: cycleDate(cycleStart, day),
+      merchant,
+      name_en: merchant,
+      amount: euros,
+      currency: "EUR",
+      charge_ils: money(euros * EUR_RATE),
+      status: "posted",
+      category_en: "Tourism",
+      subcategory_en,
+    }),
+  );
+}
+
+export function demoTrips(today: string): Trip[] {
+  const start = addMonths(cycleStartOf(today), -TRIP_CYCLES_AGO);
+  return [{ id: "demo-trip", name: "Portugal", start: cycleDate(start, TRIP_DAYS.first), end: cycleDate(start, TRIP_DAYS.last), include: [], exclude: [] }];
+}
+
 export interface DemoStatement {
   billing: string;
   cycleStart: string;
@@ -237,9 +284,10 @@ export function buildDemoStatements(today: string): DemoStatement[] {
     const txs: Transaction[] = [];
     for (let d = start; d <= through; d = addDays(d, 1)) txs.push(...dayCharges(d));
     txs.push(...cycleBills(start, index, through));
-    // Trip abroad four cycles ago: hotel in euros.
-    if (k === 4) {
-      txs.push(tx(cycleDate(start, 6), "BOOKING.COM", 2310, { amount: 585, original_currency: "EUR" }));
+    // Trip abroad four cycles ago: hotel in euros, the rest on a second card and in cash.
+    if (k === TRIP_CYCLES_AGO) {
+      txs.push(tx(cycleDate(start, 6), "BOOKING.COM", 2310, { amount: 585, original_currency: "EUR", subcategory_en: "Accommodation" }));
+      txs.push(...tripCharges(start));
       txs.push(tx(cycleDate(start, 7), "ALIEXPRESS", 186.4, { amount: 51.2, original_currency: "USD" }));
     }
     // A refund three cycles ago.

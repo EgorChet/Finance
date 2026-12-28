@@ -2309,6 +2309,12 @@ body {
   color: var(--text-muted);
 }
 
+.tx-list-count {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
 .tx-group-total {
   font-variant-numeric: tabular-nums;
 }
@@ -4788,9 +4794,15 @@ button.topup-item {
   margin: 0 0 1rem;
 }
 
+.trips-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
 .trips-back {
-  min-height: 40px;
-  margin: 0 0 0.3rem;
+  min-height: 44px;
   padding: 0;
   border: 0;
   background: none;
@@ -4800,14 +4812,119 @@ button.topup-item {
   cursor: pointer;
 }
 
-.trips .find-summary-label {
+.trips-edit {
+  min-height: 40px;
+  padding: 0 1rem;
+}
+
+/* The trips to choose from: one big card each, the photo filling it. */
+.trip-cards {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trip-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 160px;
+  padding: 1rem 1.1rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--hero-neutral);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.trip-card--photo {
+  aspect-ratio: 4 / 3;
+  justify-content: flex-end;
+  color: #fff;
+}
+
+.trip-card-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Under the words, so they are readable on any photo. */
+.trip-card--photo::after {
+  content: "";
+  position: absolute;
+  inset: 35% 0 0;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.55) 45%, rgba(0, 0, 0, 0.82));
+}
+
+.trip-card-icon {
+  width: 52px;
+  height: 52px;
+}
+
+.trip-card-icon svg {
+  width: 26px;
+  height: 26px;
+}
+
+.trip-card-body {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.trip-card-line {
+  display: flex;
+  align-items: flex-end;
+  align-items: last baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.trip-card-name {
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  font-weight: 700;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 
-.trips-edit {
-  min-height: 40px;
-  margin-top: 0.75rem;
-  padding: 0 1rem;
+.trip-card-total {
+  flex: none;
+  font-family: var(--font-display);
+  font-size: 1.6rem;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.trip-card-meta {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.trip-card--photo .trip-card-meta {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.trip-card-track {
+  margin-top: 0.35rem;
+}
+
+.trip-card--photo .trip-card-track {
+  background: rgba(255, 255, 255, 0.25);
 }
 
 /* A trip's round photo, or the travel icon at the same size. */
@@ -4886,6 +5003,48 @@ button.topup-item {
   min-width: 0;
 }
 
+.trips-head-name {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.trips-head-photo {
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  line-height: 0;
+  cursor: pointer;
+}
+
+/* The photo on the whole screen. */
+.trip-photo-full {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.94);
+  outline: none;
+  cursor: pointer;
+}
+
+.trip-photo-full img {
+  width: min(100vw, 1080px);
+  max-height: 100dvh;
+  object-fit: contain;
+}
+
+.trip-photo-full .trip-photo-full-close {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 0.75rem);
+  right: 1rem;
+  z-index: 1;
+}
+
 .trip-photo-row {
   display: flex;
   flex-wrap: wrap;
@@ -4902,11 +5061,11 @@ button.topup-item {
   padding: 0.5rem 1rem;
 }
 
-/* Placing a chosen photo: the circle is what will be seen, the dimmed corners are cut off. */
+/* Placing a chosen photo: the frame is the trip's card, the ring what the round picture shows. */
 .trip-crop {
   position: relative;
-  width: min(100%, 260px);
-  aspect-ratio: 1;
+  width: min(100%, 440px);
+  aspect-ratio: 4 / 3;
   margin: 0 auto;
   overflow: hidden;
   border-radius: var(--radius-control);
@@ -4931,9 +5090,12 @@ button.topup-item {
 .trip-crop::after {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: 0 auto 0 50%;
+  aspect-ratio: 1;
+  border: 2px solid rgba(255, 255, 255, 0.8);
   border-radius: 50%;
-  box-shadow: 0 0 0 200px rgba(0, 0, 0, 0.5);
+  transform: translateX(-50%);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
   pointer-events: none;
 }
 
@@ -4957,12 +5119,9 @@ button.topup-item {
   margin: 0 0 0.3rem;
 }
 
-.trips-cats {
-  margin-bottom: 1.25rem;
-}
-
-.trips-cats .pd-cat {
-  cursor: default;
+/* The row above already says how many charges are inside. */
+.trip-cats .tx-list-count {
+  display: none;
 }
 
 .trips-hint {
