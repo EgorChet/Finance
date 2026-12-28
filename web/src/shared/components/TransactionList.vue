@@ -92,8 +92,8 @@
                 </span>
               </button>
               <button v-if="adjustable && trips.length" type="button" class="tx-sheet-action" @click="openTrips">
-                <span class="tx-sheet-action-title">{{ sheetTripsLabel }}</span>
-                <span class="tx-sheet-action-hint">{{ t("Count it in a trip, e.g. a flight paid before you left") }}</span>
+                <span class="tx-sheet-action-title">{{ sheetTrip.title }}</span>
+                <span class="tx-sheet-action-hint">{{ sheetTrip.hint }}</span>
               </button>
               <button v-if="adjustable" type="button" class="tx-sheet-action" @click="runSheet('adjust')">
                 <span class="tx-sheet-action-title">{{ t(sheetRow.adjustLabel) }}</span>
@@ -176,23 +176,10 @@
       </template>
     </BottomSheet>
 
-    <BottomSheet :open="!!tripRow" :title="tripRow ? tripRow.merchant : ''" @close="tripRow = null">
+    <BottomSheet :open="!!tripRow" title="Which trip?" @close="tripRow = null">
       <template v-if="tripRow">
-        <p class="tx-cat-meta">{{ formatChargeAmount(tripRow.tx) }} · {{ formatTransactionDate(tripRow.tx.date) }}</p>
-        <div class="find-options">
-          <button
-            v-for="trip in trips"
-            :key="trip.id"
-            type="button"
-            class="find-option"
-            :class="{ 'find-option--on': inTrip(tripRow.tx, trip) }"
-            :aria-pressed="inTrip(tripRow.tx, trip)"
-            :disabled="tripSaving"
-            @click="toggleTrip(trip)"
-          >
-            {{ trip.name }}
-          </button>
-        </div>
+        <p class="tx-cat-meta">{{ tripRow.merchant }} · {{ formatChargeAmount(tripRow.tx) }} · {{ formatTransactionDate(tripRow.tx.date) }}</p>
+        <TripPicker :transaction="tripRow.tx" :saving-id="tripSaving" @pick="pickTrip" />
         <p v-if="tripError" class="tx-cat-error" role="alert">{{ tripError }}</p>
       </template>
     </BottomSheet>
@@ -304,7 +291,9 @@ import SheetAmountInput from "@/shared/components/SheetAmountInput.vue";
 import { addExclusion, fetchRegularCharges, removeAdjustment, removeExclusion, saveRegularCharges, upsertAdjustment } from "@/shared/api/client";
 import { customRuleKey, type RegularChargeOverrides } from "@core/spending/regularCharges";
 import { useAuthStore } from "@/shared/stores/auth";
+import TripPicker from "@/features/trips/components/TripPicker.vue";
 import { useTripsStore } from "@/features/trips/stores/trips";
+import { tripDatesLabel } from "@/features/trips/utils/tripDates";
 import { extraChargeCard, isCashCharge } from "@core/spending/extraCharges";
 import { txTourismSubcategory } from "@core/spending/tourism";
 import { inTrip, setTripMembership, tripsWithTransaction, type Trip } from "@core/spending/trips";
@@ -529,6 +518,7 @@ function openSheet(row: TxRow) {
   if (props.adjustable) {
     const auth = useAuthStore();
     void tripsStore.load(auth.isDemo, auth.token || undefined).catch(() => undefined);
+    void tripsStore.loadPhotos(auth.isDemo, auth.token || undefined).catch(() => undefined);
   }
 }
 
@@ -536,34 +526,65 @@ function openSheet(row: TxRow) {
 const tripsStore = useTripsStore();
 const trips = computed(() => tripsStore.trips);
 const tripRow = ref<TxRow | null>(null);
-const tripSaving = ref(false);
+/** Id of the trip being saved, "" when none is. */
+const tripSaving = ref("");
 const tripError = ref("");
 
-const sheetTripsLabel = computed(() => {
+/** With one trip the action does it at once; with more it opens the list of them. */
+const sheetTrip = computed(() => {
   const row = sheetRow.value;
-  if (!row) return "";
-  const names = tripsWithTransaction(row.tx, trips.value).map((trip) => trip.name);
-  return names.length ? t("Trip: {name}", { name: names.join(", ") }) : t("Add to a trip");
+  if (!row) return { title: "", hint: "" };
+  const holding = tripsWithTransaction(row.tx, trips.value);
+  const only = trips.value.length === 1 ? trips.value[0]! : null;
+  if (only) {
+    return { title: holding.length ? t("Take out of trip {name}", { name: only.name }) : t("Add to trip {name}", { name: only.name }), hint: tripDatesLabel(only) };
+  }
+  return {
+    title: holding.length ? t("Trip: {name}", { name: holding.map((trip) => trip.name).join(", ") }) : t("Add to a trip"),
+    hint: t("Count it in a trip, e.g. a flight paid before you left"),
+  };
 });
 
 function openTrips() {
-  tripRow.value = sheetRow.value;
+  const row = sheetRow.value;
+  if (!row) return;
   tripError.value = "";
   closeSheet();
+  if (trips.value.length > 1) {
+    tripRow.value = row;
+    return;
+  }
+  const only = trips.value[0];
+  if (only) void toggleTrip(only, row.tx).catch((e) => showToast(friendlyError(e)));
 }
 
-async function toggleTrip(trip: Trip) {
+async function pickTrip(trip: Trip) {
   const row = tripRow.value;
-  if (!row || tripSaving.value) return;
-  tripSaving.value = true;
+  if (!row) return;
   tripError.value = "";
   try {
-    await tripsStore.save(setTripMembership(trip, row.tx, !inTrip(row.tx, trip)), useAuthStore().token || undefined);
+    await toggleTrip(trip, row.tx);
+    tripRow.value = null;
   } catch (e) {
     tripError.value = friendlyError(e);
-  } finally {
-    tripSaving.value = false;
   }
+}
+
+/** Puts the charge in the trip, or takes it out if it is there, and says so with a way back. */
+async function toggleTrip(trip: Trip, tx: Transaction, undoable = true) {
+  if (tripSaving.value) return;
+  tripSaving.value = trip.id;
+  const member = !inTrip(tx, trip);
+  try {
+    await tripsStore.save(setTripMembership(trip, tx, member), useAuthStore().token || undefined);
+  } finally {
+    tripSaving.value = "";
+  }
+  const undo = () => {
+    const saved = trips.value.find((item) => item.id === trip.id);
+    if (saved && inTrip(tx, saved) === member) void toggleTrip(saved, tx, false).catch((e) => showToast(friendlyError(e)));
+  };
+  showToast(member ? t("Added to trip {name}", { name: trip.name }) : t("Taken out of trip {name}", { name: trip.name }), undoable ? { label: t("Undo"), run: undo } : undefined);
 }
 
 function closeSheet() {
