@@ -849,6 +849,8 @@ export const RU: Record<string, string> = {
   "No category matches.": "Категория не найдена.",
   "Home & bills": "Дом и счета",
   "Other": "Другое",
+  "No subcategory": "Без подкатегории",
+  "not specified": "без уточнения",
   "Changed to {name}": "Изменено: {name}",
   "Undo": "Отменить",
   "Add a note": "Добавить заметку",

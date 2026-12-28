@@ -78,6 +78,32 @@
           </CategoryRow>
         </template>
 
+        <template v-else-if="item.kind === 'tourism'">
+          <CategoryRow
+            v-for="row in tourismRows"
+            :key="row.group ?? ''"
+            nested
+            :name="tourismName(row.group)"
+            :icon="TOURISM"
+            :tourism="row.group"
+            :amount="row.total"
+            :pct="sharePct(row.total, tourismTotal)"
+            :count="row.count"
+            :open="isOpen(subKey(item.key, row.group ?? ''))"
+            v-bind="labels"
+            @toggle="toggle(subKey(item.key, row.group ?? ''))"
+          >
+            <ul v-if="row.kinds.length" class="pd-subs">
+              <li v-for="k in row.kinds" :key="k.kind" class="pd-sub">
+                <span class="pd-sub-name">{{ tourismKindName(k.kind, row.group) }}<small>{{ t("{n} {n|charge|charges}", { n: k.count }) }}</small></span>
+                <b>{{ formatIlsWhole(k.total) }}</b>
+                <span class="pd-sub-pct">{{ sharePct(k.total, row.total) }}%</span>
+              </li>
+            </ul>
+            <TransactionList v-bind="listProps" :transactions="txsForTourismGroup(row.group)" @exclude="(tx) => emit('exclude', tx)" @adjust="(tx) => emit('adjust', tx)" />
+          </CategoryRow>
+        </template>
+
         <template v-else-if="item.kind === 'other'">
           <CategoryRow
             v-for="row in otherCategories"
@@ -104,7 +130,7 @@
 </template>
 
 <script setup lang="ts">
-import { catName, t, tr } from "@/shared/i18n";
+import { catName, t, tourismKindName, tourismName, tr } from "@/shared/i18n";
 import { computed, nextTick } from "vue";
 import CategoryRow from "@/features/spending/components/CategoryRow.vue";
 import TransactionList from "@/shared/components/TransactionList.vue";
@@ -127,6 +153,7 @@ import {
   type CategoryCompareResult,
   type CategoryCompareScope,
 } from "@/features/spending/utils/categoryCompare";
+import { TOURISM, tourismBreakdown, txTourismGroup } from "@core/spending/tourism";
 import { CHART_COLORS, formatIlsWhole, roundMoney } from "@/shared/utils/format";
 import { subscriptionSubsectionLabel, subscriptionSubsectionTotals } from "@/features/spending/utils/subscriptionSections";
 
@@ -185,6 +212,10 @@ const subscriptionRows = computed(() =>
 );
 const subscriptionTotal = computed(() => roundMoney(subscriptionRows.value.reduce((s, r) => s + r.total, 0)));
 
+/** Tourism by subcategory; empty (a plain list of charges) while no charge has one. */
+const tourismRows = computed(() => tourismBreakdown(props.transactions));
+const tourismTotal = computed(() => roundMoney(tourismRows.value.reduce((s, r) => s + r.total, 0)));
+
 const otherCategories = computed(() => pieGroup.value.other);
 const otherTotal = computed(() => roundMoney(otherCategories.value.reduce((s, c) => s + c.total, 0)));
 
@@ -193,7 +224,7 @@ type AccordionItem = {
   name: string;
   value: number;
   pct: number;
-  kind: "leaf" | "home" | "subscriptions" | "other";
+  kind: "leaf" | "home" | "subscriptions" | "tourism" | "other";
 };
 
 const items = computed((): AccordionItem[] => {
@@ -205,7 +236,13 @@ const items = computed((): AccordionItem[] => {
     value: roundMoney(c.total),
     pct: sharePct(c.total, grand),
     kind:
-      c.category_en === HOME_LIVING ? "home" : c.category_en === "Subscriptions" ? "subscriptions" : "leaf",
+      c.category_en === HOME_LIVING
+        ? "home"
+        : c.category_en === "Subscriptions"
+          ? "subscriptions"
+          : c.category_en === TOURISM && tourismRows.value.length
+            ? "tourism"
+            : "leaf",
   }));
   if (other.length) {
     const otherVal = roundMoney(other.reduce((s, c) => s + c.total, 0));
@@ -316,6 +353,10 @@ function txsForSubscriptionSub(name: string): Transaction[] {
   return props.transactions.filter(
     (t) => rollupCategory(t.category_en) === "Subscriptions" && subscriptionSubsectionLabel(t) === name,
   );
+}
+
+function txsForTourismGroup(group: string | null): Transaction[] {
+  return props.transactions.filter((t) => t.category_en === TOURISM && txTourismGroup(t) === group);
 }
 
 function txsForOtherSub(categoryEn: string): Transaction[] {

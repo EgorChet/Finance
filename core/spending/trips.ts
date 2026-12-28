@@ -4,6 +4,7 @@ import { effectiveSpend } from "../utils/transaction.js";
 import { roundMoney } from "../utils/format.js";
 import { isConfiguredChargeTransaction } from "../household/householdBudget.js";
 import { extraChargeId, isExtraChargeTransaction } from "./extraCharges.js";
+import { tourismBreakdown, type TourismGroupRow } from "./tourism.js";
 
 /**
  * A trip: a name and the days away. Its charges come from any card:
@@ -38,7 +39,7 @@ type TripTx = Pick<
   Transaction,
   "date" | "merchant_he" | "charge_amount" | "notes" | "category_en" | "original_currency"
 > &
-  Partial<Pick<Transaction, "category_override" | "amount" | "reimbursement" | "effective_amount" | "charge_estimated">>;
+  Partial<Pick<Transaction, "category_override" | "subcategory_en" | "amount" | "reimbursement" | "effective_amount" | "charge_estimated">>;
 
 /**
  * Stable key for one charge. A second-card charge keeps its id when it posts (its shekel amount
@@ -88,6 +89,8 @@ export interface TripSummary {
   /** Charges whose shekel amount is still the bank's estimate. */
   pending: number;
   categories: { category: string; total: number; count: number }[];
+  /** Tourism by subcategory; empty when no charge has one. */
+  tourism: TourismGroupRow[];
 }
 
 export function tripSummary(trip: Trip, transactions: TripTx[]): TripSummary {
@@ -108,7 +111,7 @@ export function tripSummary(trip: Trip, transactions: TripTx[]): TripSummary {
   const categories = [...byCat.entries()]
     .map(([category, v]) => ({ category, total: roundMoney(v.total), count: v.count }))
     .sort((a, b) => b.total - a.total);
-  return { total: roundMoney(total), count: list.length, pending, categories };
+  return { total: roundMoney(total), count: list.length, pending, categories, tourism: tourismBreakdown(list) };
 }
 
 /** Trips that hold this charge (on their own or by hand). */

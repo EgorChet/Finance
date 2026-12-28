@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  completeExtraCharge,
   extraChargeTransaction,
   mergeExtraCharges,
   normalizeExtraCharge,
+  storedExtraCharge,
   upsertExtraCharges,
   type ExtraCharge,
 } from "../../core/spending/extraCharges.js";
 import { buildCycleReport, sourceTxsForOpenCycle } from "../../core/spending/pace.js";
 import type { SpendingReport, Transaction } from "../src/types.js";
+import { tourismBreakdown } from "../../core/spending/tourism.js";
+import { parseExtraChargesBody } from "../src/services/extraCharges.js";
 import { statementPurchaseWindow, withExtraCharges } from "../src/services/extraChargesReport.js";
 
 // Made-up shops and amounts: this repo is public.
@@ -58,7 +62,7 @@ function report(transactions: Transaction[], billing: string, provisional = fals
 }
 
 test("extra charge row: card tag in the name, card first in merchant_he, pending is estimated", () => {
-  const tx = extraChargeTransaction(charge({ logo: "some-logo" }));
+  const tx = extraChargeTransaction(charge({ subcategory_en: "Trains" }));
   assert.equal(tx.display_name, "Train Co (XC)");
   assert.equal(tx.merchant_en, "Train Co (XC)");
   assert.ok(tx.merchant_he.startsWith("XC · "));
@@ -66,7 +70,8 @@ test("extra charge row: card tag in the name, card first in merchant_he, pending
   assert.equal(tx.original_currency, "EUR");
   assert.equal(tx.charge_estimated, true);
   assert.equal(tx.category_en, "Tourism");
-  assert.equal(tx.logo_key, "some-logo");
+  assert.equal(tx.subcategory_en, "Trains");
+  assert.equal("subcategory_en" in extraChargeTransaction(charge()), false);
   assert.equal(extraChargeTransaction(charge({ status: "posted" })).charge_estimated, false);
   assert.equal(extraChargeTransaction(charge({ currency: "ILS" })).original_currency, null);
 });
@@ -172,9 +177,78 @@ test("open cycle with a partial that already holds the extra rows does not add t
 test("input checks", () => {
   assert.equal(typeof normalizeExtraCharge({ ...charge(), date: "14.03.26" }), "string");
   assert.equal(typeof normalizeExtraCharge({ ...charge(), status: "maybe" }), "string");
-  assert.equal(typeof normalizeExtraCharge({ ...charge(), logo: "../x" }), "string");
   const ok = normalizeExtraCharge({ ...charge(), currency: "eur", amount: "10.004" });
   assert.ok(typeof ok !== "string");
   assert.equal((ok as ExtraCharge).currency, "EUR");
   assert.equal((ok as ExtraCharge).amount, 10);
+});
+
+test("subcategory: only values from the list, any letter case, only inside Tourism", () => {
+  const ok = normalizeExtraCharge({ ...charge(), subcategory_en: " fast food " }) as ExtraCharge;
+  assert.equal(ok.subcategory_en, "Fast food");
+  const bad = normalizeExtraCharge({ ...charge(), subcategory_en: "Pizza" });
+  assert.ok(typeof bad === "string" && bad.includes("City transport"));
+  assert.equal(typeof normalizeExtraCharge({ ...charge(), subcategory_en: 5 }), "string");
+  assert.equal(typeof normalizeExtraCharge({ ...charge(), category_en: "Groceries", subcategory_en: "Coffee" }), "string");
+  // A charge entered before subcategories (with the old logo field) still reads.
+  const old = storedExtraCharge({ ...charge(), logo: "some-logo" }) as ExtraCharge;
+  assert.equal(old.charge_ils, 40);
+  assert.equal("subcategory_en" in old, false);
+  assert.equal("logo" in old, false);
+});
+
+test("a stored charge is never lost over its subcategory", () => {
+  const read = storedExtraCharge({ ...charge(), subcategory_en: "Retired kind" });
+  assert.equal(read?.charge_ils, 40);
+  assert.equal(read?.subcategory_en, undefined);
+  assert.equal(storedExtraCharge({ id: "x" }), null);
+});
+
+test("the same id with only a subcategory updates that charge, keeps the rest, adds no copy", () => {
+  const first = upsertExtraCharges([], [charge()], "2026-03-14T10:00:00Z");
+  const stored = first.charges[0];
+  const patch = completeExtraCharge({ id: stored.id, subcategory_en: "Trains" }, stored) as ExtraCharge;
+  const second = upsertExtraCharges(first.charges, [patch], "2026-03-15T10:00:00Z");
+  assert.deepEqual([second.added, second.updated, second.charges.length], [0, 1, 1]);
+  assert.deepEqual(second.charges[0], { ...stored, subcategory_en: "Trains", updated_at: "2026-03-15T10:00:00Z" });
+  const same = upsertExtraCharges(second.charges, [completeExtraCharge({ id: stored.id, subcategory_en: "trains" }, second.charges[0]) as ExtraCharge], "x");
+  assert.equal(same.unchanged, 1);
+  // Posting the charge without naming the subcategory keeps it.
+  const posted = completeExtraCharge(charge({ status: "posted", charge_ils: 42 }), second.charges[0]) as ExtraCharge;
+  assert.equal(posted.subcategory_en, "Trains");
+  assert.equal(posted.charge_ils, 42);
+  // An empty one removes it; another category drops it.
+  assert.equal((completeExtraCharge({ id: stored.id, subcategory_en: "" }, second.charges[0]) as ExtraCharge).subcategory_en, undefined);
+  assert.equal((completeExtraCharge({ id: stored.id, category_en: "Groceries" }, second.charges[0]) as ExtraCharge).subcategory_en, undefined);
+  // Not stored yet: every field is needed.
+  assert.equal(typeof completeExtraCharge({ id: "new", subcategory_en: "Coffee" }, undefined), "string");
+});
+
+test("Tourism by group and kind adds up to Tourism; charges without a subcategory come last", () => {
+  const row = (id: string, ils: number, sub?: string) => extraChargeTransaction(charge({ id, charge_ils: ils, ...(sub ? { subcategory_en: sub } : {}) }));
+  const list = [
+    row("a", 10, "Coffee"),
+    row("b", 90, "Restaurant"),
+    row("c", 5, "Food"),
+    row("d", 50, "Trains"),
+    row("e", 300),
+    row("f", 70, "Accommodation"),
+    { ...row("g", 1000, "Coffee"), category_en: "Groceries", category_override: "Groceries" },
+    { ...row("h", 20, "Coffee"), reimbursement: 12, effective_amount: 8 },
+    stmt("2026-03-14", "HOTEL", 100, { category_en: "Tourism" }),
+  ];
+  const rows = tourismBreakdown(list);
+  assert.deepEqual(rows.map((r) => [r.group, r.total, r.count]), [["Food", 113, 4], ["Accommodation", 70, 1], ["Transport", 50, 1], [null, 400, 2]]);
+  assert.deepEqual(rows[0].kinds.map((k) => [k.kind, k.total, k.count]), [["Restaurant", 90, 1], ["Coffee", 18, 2], ["Food", 5, 1]]);
+  assert.deepEqual(rows[1].kinds, []);
+  assert.deepEqual(rows[2].kinds.map((k) => k.kind), ["Trains"]);
+  // Nothing to break down while no charge has one.
+  assert.deepEqual(tourismBreakdown([row("e", 300)]), []);
+});
+
+test("request: ids are required and unique; fields are checked on save", () => {
+  assert.equal(typeof parseExtraChargesBody({ charges: [{ subcategory_en: "Coffee" }] }), "string");
+  assert.equal(typeof parseExtraChargesBody({ charges: [null] }), "string");
+  assert.equal(typeof parseExtraChargesBody({ charges: [{ id: "a" }, { id: " a " }] }), "string");
+  assert.deepEqual(parseExtraChargesBody({ charges: [{ id: " a ", subcategory_en: "Coffee" }] }), [{ id: "a", subcategory_en: "Coffee" }]);
 });

@@ -20,12 +20,12 @@
       />
     </template>
   </span>
-  <CategoryIcon v-else :category="category" />
+  <CategoryIcon v-else :category="category" :tourism="tourism" />
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
-import { keyedMark, logoState, merchantMark } from "@/shared/utils/merchantLogos";
+import { logoState, merchantMark } from "@/shared/utils/merchantLogos";
 import CategoryIcon from "@/shared/components/CategoryIcon.vue";
 
 /**
@@ -36,14 +36,16 @@ const props = defineProps<{
   merchantHe?: string | null;
   merchantEn?: string | null;
   category: string;
-  /** A bundled logo picked for this charge (a second card's charges), shown instead of the merchant's mark. */
-  logoKey?: string | null;
+  /** Always the category's icon, no brand logo (a second card's charges). */
+  categoryOnly?: boolean;
+  /** Travel subcategory, for its own icon. */
+  tourism?: string | null;
 }>();
 
 /** Below this the site has no proper logo (Google's globe is 16px) — keep the badge. */
 const MIN_LOGO_PX = 48;
 
-const mark = computed(() => keyedMark(props.logoKey) ?? merchantMark(props.merchantHe, props.merchantEn));
+const mark = computed(() => (props.categoryOnly ? null : merchantMark(props.merchantHe, props.merchantEn)));
 const url = computed(() => (mark.value?.kind === "badge" ? mark.value.logoUrl : null));
 /** Whether each logo file loaded sharp — shared by every icon, so a re-render never loses it. */
 const photoOk = computed(() => !!url.value && logoState[url.value] === "ok");

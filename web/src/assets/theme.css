@@ -2339,6 +2339,34 @@ body {
   border-top: 1px solid var(--border);
 }
 
+/* Travel paid with the second card: a soft tint, the same blue in every palette. */
+.tx-row-mobile .tx-row--trip {
+  width: calc(100% + 1rem);
+  margin: 0 -0.5rem;
+  padding-inline: 0.6rem;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--chart-blue) 13%, transparent);
+}
+
+.tx-row-mobile .tx-row--trip.tx-row--tappable:is(:hover, :active) {
+  background: color-mix(in srgb, var(--chart-blue) 20%, transparent);
+}
+
+/* Tinted rows in a row read as one block. */
+.tx-row-mobile .tx-row--trip + .tx-row--trip {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.tx-row-mobile .tx-row--trip:has(+ .tx-row--trip) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.tx-row-mobile .tx-row:not(.tx-row--trip) + .tx-row--trip {
+  border-top-color: transparent;
+}
+
 .tx-row-icon {
   flex: none;
   display: grid;
@@ -4070,6 +4098,11 @@ button.sm-strip-cell {
   text-align: right;
   font-size: 0.75rem;
   color: var(--text-muted);
+}
+
+/* Inside an opened category the kinds start at the row's own edge. */
+.cat-row-body > .pd-subs {
+  margin-left: 0.25rem;
 }
 
 .pd-sub--rest .pd-sub-name {

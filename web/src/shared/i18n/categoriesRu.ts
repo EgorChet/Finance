@@ -40,3 +40,23 @@ export const RU_CATEGORIES: Record<string, string> = {
   Car: "Машина",
   Sport: "Спорт",
 };
+
+/** Russian names for the kinds of travel spending (core/spending/tourism.ts). */
+export const RU_TOURISM: Record<string, string> = {
+  Accommodation: "Жильё",
+  Transport: "Транспорт",
+  Flights: "Перелёты",
+  Trains: "Поезда",
+  "City transport": "Городской транспорт",
+  Scooters: "Самокаты",
+  Food: "Еда",
+  Coffee: "Кофе",
+  "Fast food": "Фастфуд",
+  Aperitivo: "Аперитиво",
+  Restaurant: "Ресторан",
+  Groceries: "Продукты",
+  Shopping: "Шопинг",
+  Connectivity: "Связь",
+  Entertainment: "Развлечения и достопримечательности",
+  Other: "Прочее",
+};
