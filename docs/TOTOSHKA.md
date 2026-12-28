@@ -136,8 +136,8 @@ One charge:
 - **Pending** charges have `status: "pending"` and the bank's ILS estimate in `charge_ils` (the app
   shows them with "~"). When the bank posts one, send the **same id** with `status: "posted"` and
   the posted ILS amount. Match a posted row to its pending charge by shop, date (±3 days) and amount.
-- The name is shown with the card after it, e.g. "Train Co (XC)", on a tinted row with the icon of the
-  subcategory. The old `logo` field is not used any more: leave it out.
+- `name_en` is shown as sent, without the card, on a tinted row (the tint marks the second card) with
+  the icon of the subcategory. `merchant_he` keeps the card in front ("XC · TRAIN CO"). The old `logo` field is not used any more: leave it out.
 - If a statement ever lists the same purchase (same shop word, within a day, same ILS amount or
   same foreign amount), the statement row wins and the extra copy is not counted.
 

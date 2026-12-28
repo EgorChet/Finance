@@ -7,6 +7,7 @@ import {
   normalizeExtraCharge,
   storedExtraCharge,
   upsertExtraCharges,
+  withoutCardTag,
   type ExtraCharge,
 } from "../../core/spending/extraCharges.js";
 import { buildCycleReport, sourceTxsForOpenCycle } from "../../core/spending/pace.js";
@@ -61,10 +62,10 @@ function report(transactions: Transaction[], billing: string, provisional = fals
   };
 }
 
-test("extra charge row: card tag in the name, card first in merchant_he, pending is estimated", () => {
+test("extra charge row: plain name, card first in merchant_he, pending is estimated", () => {
   const tx = extraChargeTransaction(charge({ subcategory_en: "Trains" }));
-  assert.equal(tx.display_name, "Train Co (XC)");
-  assert.equal(tx.merchant_en, "Train Co (XC)");
+  assert.equal(tx.display_name, "Train Co");
+  assert.equal(tx.merchant_en, "Train Co");
   assert.ok(tx.merchant_he.startsWith("XC · "));
   assert.equal(tx.charge_amount, 40);
   assert.equal(tx.original_currency, "EUR");
@@ -251,4 +252,13 @@ test("request: ids are required and unique; fields are checked on save", () => {
   assert.equal(typeof parseExtraChargesBody({ charges: [null] }), "string");
   assert.equal(typeof parseExtraChargesBody({ charges: [{ id: "a" }, { id: " a " }] }), "string");
   assert.deepEqual(parseExtraChargesBody({ charges: [{ id: " a ", subcategory_en: "Coffee" }] }), [{ id: "a", subcategory_en: "Coffee" }]);
+});
+
+test("the card in brackets goes from second-card names only; keys keep the card", () => {
+  assert.equal(extraChargeTransaction(charge({ name_en: "Train Co (XC)" })).display_name, "Train Co");
+  assert.equal(extraChargeTransaction(charge({ name_en: "Train Co (XC)" })).merchant_he, "XC · TRAIN CO");
+  assert.equal(withoutCardTag("Train Co (XC)", "XC · TRAIN CO"), "Train Co");
+  assert.equal(withoutCardTag("Airline (eSIM)", "XC · AIRLINE"), "Airline (eSIM)");
+  assert.equal(withoutCardTag("Train Co (XC)", "TRAIN CO"), "Train Co (XC)");
+  assert.equal(withoutCardTag("(XC)", "XC · TRAIN CO"), "(XC)");
 });

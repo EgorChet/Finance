@@ -2339,8 +2339,8 @@ body {
   border-top: 1px solid var(--border);
 }
 
-/* Travel paid with the second card: a soft tint, the same blue in every palette. */
-.tx-row-mobile .tx-row--trip {
+/* Paid with the second card: a soft tint, the only mark of the card, the same blue in every palette. */
+.tx-row-mobile .tx-row--second-card {
   width: calc(100% + 1rem);
   margin: 0 -0.5rem;
   padding-inline: 0.6rem;
@@ -2348,22 +2348,22 @@ body {
   background: color-mix(in srgb, var(--chart-blue) 13%, transparent);
 }
 
-.tx-row-mobile .tx-row--trip.tx-row--tappable:is(:hover, :active) {
+.tx-row-mobile .tx-row--second-card.tx-row--tappable:is(:hover, :active) {
   background: color-mix(in srgb, var(--chart-blue) 20%, transparent);
 }
 
 /* Tinted rows in a row read as one block. */
-.tx-row-mobile .tx-row--trip + .tx-row--trip {
+.tx-row-mobile .tx-row--second-card + .tx-row--second-card {
   border-top-left-radius: 0;
   border-top-right-radius: 0;
 }
 
-.tx-row-mobile .tx-row--trip:has(+ .tx-row--trip) {
+.tx-row-mobile .tx-row--second-card:has(+ .tx-row--second-card) {
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
 }
 
-.tx-row-mobile .tx-row:not(.tx-row--trip) + .tx-row--trip {
+.tx-row-mobile .tx-row:not(.tx-row--second-card) + .tx-row--second-card {
   border-top-color: transparent;
 }
 

@@ -15,7 +15,7 @@ import { TOURISM, TOURISM_SUBCATEGORIES, tourismSubcategory } from "./tourism.js
  */
 export interface ExtraCharge {
   id: string;
-  /** Short card label shown after the name, e.g. "XC". */
+  /** Short card label, e.g. "XC". Part of `merchant_he` and so of the keys, not of the shown name. */
   card: string;
   /** Purchase date, YYYY-MM-DD. */
   date: string;
@@ -53,11 +53,17 @@ export function isExtraChargeTransaction(tx: { notes?: string | null }): boolean
   return extraChargeId(tx) !== null;
 }
 
-/** Name with the card after it, e.g. "Trenitalia (OZ)". */
-export function extraChargeDisplayName(charge: Pick<ExtraCharge, "name_en" | "merchant" | "card">): string {
-  const name = (charge.name_en || charge.merchant).trim();
-  const tag = `(${charge.card})`;
-  return name.endsWith(tag) ? name : `${name} ${tag}`;
+/** Row prefix of a second-card charge: "XC · TRAIN CO". */
+const CARD_PREFIX_RE = /^(.{1,20}?) · /;
+
+/**
+ * A second-card charge's name without the card in brackets ("Train Co (XC)" → "Train Co"): the row's
+ * colour tells the card. Names saved earlier (splits, exclusions) still carry it. Other names stay as they are.
+ */
+export function withoutCardTag(name: string, merchantHe: string | null | undefined): string {
+  const card = CARD_PREFIX_RE.exec(merchantHe ?? "")?.[1];
+  const tag = card ? `(${card})` : "";
+  return tag && name.trimEnd().endsWith(tag) ? name.trimEnd().slice(0, -tag.length).trim() || name : name;
 }
 
 /**
@@ -66,12 +72,14 @@ export function extraChargeDisplayName(charge: Pick<ExtraCharge, "name_en" | "me
  */
 export function extraChargeTransaction(charge: ExtraCharge): Transaction {
   const currency = charge.currency.toUpperCase();
+  const merchant_he = `${charge.card} · ${charge.merchant}`;
+  const name = withoutCardTag((charge.name_en || charge.merchant).trim(), merchant_he);
   const tx: Transaction = {
     date: charge.date,
-    merchant_he: `${charge.card} · ${charge.merchant}`,
-    merchant_en: extraChargeDisplayName(charge),
-    // Shown as is (the card tag stays even when the name matches a known brand).
-    display_name: extraChargeDisplayName(charge),
+    merchant_he,
+    merchant_en: name,
+    // Shown as is, also when it looks like a known brand.
+    display_name: name,
     amount: charge.amount,
     charge_amount: charge.charge_ils,
     transaction_type_he: charge.card,
