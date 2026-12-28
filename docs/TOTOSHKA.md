@@ -83,6 +83,7 @@ The response says how many were saved and why any were skipped:
 | `POST /api/review/confirm` | Save a label directly, if Egor tells Totoshka what a merchant is |
 | `POST /api/adjustments/category` `{ transaction: { date, merchant_he, charge_amount }, category }` | Set the category of one charge, e.g. a BIT transfer Egor explains in chat |
 | `GET/POST /api/extra-charges` | Charges from a second card, see below |
+| `GET/POST /api/charge-notes` | Egor's notes on single charges, see below |
 
 ## Charges from a second card (no statement import)
 
@@ -139,6 +140,40 @@ One charge:
   subcategory. The old `logo` field is not used any more: leave it out.
 - If a statement ever lists the same purchase (same shop word, within a day, same ILS amount or
   same foreign amount), the statement row wins and the extra copy is not counted.
+
+## Notes on charges
+
+A note is a short text on one charge, shown under it in the app and found by its search. Any charge can
+have one, from a Leumi statement or from a second card. Notes change no amount, and an upload or a Drive
+sync never removes them. A pending charge keeps its note when it posts with the same date, name and amount.
+
+```
+GET  /api/charge-notes      { "entries": [ { "key", "text", "updated_at" } ], "total": 1 }
+POST /api/charge-notes      { "transaction": { "date", "merchant_he", "amount" }, "text": "..." }
+```
+
+A note belongs to the charge with the same date, `merchant_he` and `amount`. Take all three from the API,
+never from memory or a chat message:
+
+- **Leumi charge**: from `transactions` in `GET /api/report?month=<key>` (keys: `GET /api/months`), as they
+  are. `amount` is the amount in the purchase currency, **not** `charge_amount` (shekels).
+  `{ "date": "2026-03-14", "merchant_he": "קפה לדוגמה", "amount": 18 }`
+- **Second-card charge**: from `GET /api/extra-charges`. `merchant_he` is the card, a space, a middle dot
+  (`·`, U+00B7), a space and the charge's `merchant` (not `name_en`).
+  `{ "date": "2026-03-14", "merchant_he": "XC · TRAIN CO", "amount": 10 }`
+
+Rules:
+
+- **The API does not check that the charge exists**: a note with a wrong name or amount is saved but shows
+  nowhere. Remove it the same way it was added, with empty text.
+- **Add or change**: POST the text. It **replaces** the whole note, so read the existing one first and send
+  the combined text when Egor wants to add to it.
+- **Remove**: POST with `"text": ""`. A request without `text` is refused (400).
+- The text is one line of at most 200 characters; line breaks become spaces and the rest is cut. The answer
+  `{ "ok", "key", "text" }` holds what was saved.
+- Instead of `transaction`, a `key` from `entries` can be sent: `date|merchant_he|amount` with two decimals,
+  e.g. `2026-03-14|XC · TRAIN CO|10.00`.
+- Identical charges (same day, shop and amount) share one note.
 
 ## Waking the analyzer before an upload
 
