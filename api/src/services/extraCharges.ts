@@ -31,9 +31,12 @@ export function loadExtraCharges(): ExtraCharge[] {
   return cached ?? [];
 }
 
+/** Bump when extraChargeTransaction builds the row differently, so stored reports get the new rows. */
+const ROW_VERSION = 2; // 2: no card after the name
+
 /** Signature for the finalize version: any change re-finalizes the stored reports. */
 export function extraChargesSignature(): string[] {
-  return loadExtraCharges().map((c) => `${c.id}|${c.date}|${c.charge_ils}|${c.status}|${c.category_en}|${c.name_en}|${c.card}|${c.subcategory_en ?? ""}`);
+  return loadExtraCharges().map((c) => `${ROW_VERSION}|${c.id}|${c.date}|${c.charge_ils}|${c.status}|${c.category_en}|${c.name_en}|${c.card}|${c.subcategory_en ?? ""}`);
 }
 
 /** The charges of a request, each with its own id. The fields are checked on save, against the stored charge. */

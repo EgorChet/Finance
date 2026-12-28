@@ -30,7 +30,7 @@
           :key="row.key"
           :type="hasActions ? 'button' : undefined"
           class="tx-row"
-          :class="{ 'tx-row--tappable': hasActions, 'tx-row--busy': actingKey === row.key, 'tx-row--trip': row.secondCardTrip }"
+          :class="{ 'tx-row--tappable': hasActions, 'tx-row--busy': actingKey === row.key, 'tx-row--second-card': row.secondCard }"
           :aria-label="hasActions ? `${row.merchant}, ${formatChargeAmount(row.tx)}: ${t('actions')}` : undefined"
           @click="hasActions && openSheet(row)"
         >
@@ -305,7 +305,7 @@ import { customRuleKey, type RegularChargeOverrides } from "@core/spending/regul
 import { useAuthStore } from "@/shared/stores/auth";
 import { useTripsStore } from "@/features/trips/stores/trips";
 import { isExtraChargeTransaction } from "@core/spending/extraCharges";
-import { TOURISM, txTourismSubcategory } from "@core/spending/tourism";
+import { txTourismSubcategory } from "@core/spending/tourism";
 import { inTrip, setTripMembership, tripsWithTransaction, type Trip } from "@core/spending/trips";
 import { useAdjustmentsDataStore, useExclusionsDataStore } from "@/shared/stores/viewData";
 import { invalidateAllDataCaches, invalidateSpendingDataCaches } from "@/shared/stores/invalidateCaches";
@@ -432,9 +432,8 @@ const visibleRows = computed(() => {
     merchant: merchantDisplayName(t),
     category: t.category_en || "Uncategorized",
     tourism: txTourismSubcategory(t),
+    // Paid with the second card, whatever the category: a tinted row with the category's icon.
     secondCard: isExtraChargeTransaction(t),
-    // Travel paid with the second card: a tinted row.
-    secondCardTrip: isExtraChargeTransaction(t) && t.category_en === TOURISM,
     metaLabel: rowMeta(t),
     amount: t.effective_amount ?? t.charge_amount,
     amountParts: chargeAmountParts(t),

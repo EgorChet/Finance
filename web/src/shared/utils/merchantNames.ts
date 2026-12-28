@@ -1,3 +1,4 @@
+import { withoutCardTag } from "@core/spending/extraCharges";
 import { displayLocale } from "@core/utils/displayLocale";
 import { RU_MERCHANT_NAMES } from "./merchantNamesRu";
 import { SUPER_PHARM_ONLINE_RE, SUPER_PHARM_RE } from "./superPharm";
@@ -369,7 +370,7 @@ export function knownMerchantName(merchantHe: string | null | undefined): string
  */
 export function englishMerchantName(tx: { merchant_he: string; merchant_en?: string | null; display_name?: string }): string {
   // A name you gave this bill's charges wins over everything the bank or a translation says.
-  if (tx.display_name) return tx.display_name;
+  if (tx.display_name) return withoutCardTag(tx.display_name, tx.merchant_he);
   // The statement's own (Hebrew) name decides first: a wrong English name saved for a Zara
   // branch ("Arcaffe") must not turn it into a café.
   const fromHebrew = canonicalMerchantName(tx.merchant_he);
@@ -379,7 +380,7 @@ export function englishMerchantName(tx: { merchant_he: string; merchant_en?: str
     const known = knownMerchantName(tx.merchant_he);
     return known && known !== fromEnglish ? known : fromEnglish;
   }
-  const en = tx.merchant_en?.trim();
+  const en = withoutCardTag(tx.merchant_en?.trim() ?? "", tx.merchant_he);
   if (en && !HEBREW_RE.test(en)) return tidyLatin(en);
   const known = knownMerchantName(tx.merchant_he);
   if (known) return known;
