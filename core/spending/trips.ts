@@ -135,6 +135,13 @@ export function sortTrips(trips: Trip[]): Trip[] {
   return [...trips].sort((a, b) => b.start.localeCompare(a.start) || a.name.localeCompare(b.name));
 }
 
+/** Trips closest to a day first (0 while it is inside the trip): a flight is usually bought for the nearest one. */
+export function tripsByDistance(trips: Trip[], date: string): Trip[] {
+  const day = Date.parse(date.slice(0, 10));
+  const away = (trip: Trip) => Math.max(0, Date.parse(trip.start) - day, day - Date.parse(trip.end));
+  return sortTrips(trips).sort((a, b) => away(a) - away(b));
+}
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_KEYS = 2000;

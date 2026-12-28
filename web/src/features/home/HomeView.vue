@@ -64,6 +64,12 @@
             show-category
             :show-sort="false"
             :default-limit="5"
+            :excludeable="!auth.readOnly"
+            :adjustable="!auth.readOnly"
+            :excluding-key="excludingKey"
+            :adjusting-key="adjustingKey"
+            @exclude="excludeTransaction"
+            @adjust="adjustTransaction"
           />
         </section>
       </template>
@@ -85,15 +91,19 @@ import DemoBanner from "@/shared/components/DemoBanner.vue";
 import { catName, dateTag, t, tr } from "@/shared/i18n";
 import { friendlyError } from "@/shared/utils/friendlyError";
 import { showToast } from "@/shared/composables/useToast";
+import { confirm } from "@/shared/composables/useConfirm";
+import { adjustCharge } from "@/shared/composables/useAdjustCharge";
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useRouter } from "vue-router";
-import { fetchReport } from "@/shared/api/client";
+import { addExclusion, fetchReport, upsertAdjustment } from "@/shared/api/client";
 import AppLoader from "@/shared/components/AppLoader.vue";
 import SummaryMetrics from "@/features/spending/components/SummaryMetrics.vue";
 import TransactionList from "@/shared/components/TransactionList.vue";
 import BitSortCard from "@/features/merchants/BitSortCard.vue";
 import { useReviewDataStore } from "@/features/merchants/stores/reviewData";
-import { formatIlsWhole, roundMoney } from "@/shared/utils/format";
+import { formatIls, formatIlsWhole, roundMoney } from "@/shared/utils/format";
+import { merchantDisplayName } from "@/shared/utils/merchantNames";
+import { transactionKey } from "@/shared/utils/transactionKey";
 import { effectiveSpend } from "@/shared/utils/transaction";
 import { isBitTransfer } from "@/shared/composables/useChargeCategory";
 import { onSpendingRefresh } from "@/features/spending/composables/useSpendingRefresh";
@@ -106,7 +116,8 @@ import { computeLiveBudgetPlan } from "@/features/spending/utils/paceHealth";
 import { PREVIEW_REGULAR_NOTE, type RegularChargeOverrides } from "@core/spending/regularCharges";
 import { suggestRegularCharges } from "@core/spending/regularSuggestions";
 import MonthEstimateSheet from "@/features/household/components/MonthEstimateSheet.vue";
-import { invalidateAllDataCaches } from "@/shared/stores/invalidateCaches";
+import { invalidateAllDataCaches, invalidateSpendingDataCaches } from "@/shared/stores/invalidateCaches";
+import { useAdjustmentsDataStore, useExclusionsDataStore } from "@/shared/stores/viewData";
 import type { LivingBudgetMonthBase } from "@/features/household/utils/livingBudget";
 import { DEFAULT_PACE_MONTHS } from "@/features/spending/utils/paceMonths";
 import {
@@ -468,7 +479,8 @@ async function applySpendingBundle(bundle: HomeDataBundle, opts: { preserveMonth
   await resolveSpendingReport(monthKey, bundle);
 }
 
-async function loadSpending(options: { background?: boolean; force?: boolean } = {}) {
+/** `quiet`: what is on screen stays there until the new numbers come. */
+async function loadSpending(options: { background?: boolean; force?: boolean; quiet?: boolean } = {}) {
   const demo = auth.isDemo;
   const token = auth.token || undefined;
   const cached = !options.force && !options.background && homeData.peek(demo, token);
@@ -485,7 +497,8 @@ async function loadSpending(options: { background?: boolean; force?: boolean } =
     return;
   }
 
-  if (!options.background) {
+  const silent = options.background || options.quiet;
+  if (!silent) {
     spendingLoading.value = true;
     spendingError.value = "";
   }
@@ -493,12 +506,58 @@ async function loadSpending(options: { background?: boolean; force?: boolean } =
     const bundle = await homeData.load(demo, token, options);
     await applySpendingBundle(bundle, { preserveMonth: options.background });
   } catch (e) {
-    if (!options.background) {
+    if (!silent) {
       spendingError.value = friendlyError(e);
       spendingReport.value = null;
     }
   } finally {
-    if (!options.background) spendingLoading.value = false;
+    if (!silent) spendingLoading.value = false;
+  }
+}
+
+// ── Latest charges: the same actions as in Operations ──
+const excludingKey = ref<string | null>(null);
+const adjustingKey = ref<string | null>(null);
+
+async function excludeTransaction(tx: Transaction) {
+  if (auth.readOnly) return;
+  const label = `${formatIls(tx.charge_amount)} · ${merchantDisplayName(tx)}`;
+  const ok = await confirm({
+    title: t("Exclude transaction?"),
+    message: t("Exclude {label} from your totals?\n\nYou can restore it anytime from the Excluded tab.", { label }),
+    confirmLabel: t("Exclude"),
+    tone: "danger",
+  });
+  if (!ok) return;
+  excludingKey.value = transactionKey(tx);
+  try {
+    await addExclusion({ transaction: tx, note: "Not my spend" }, auth.token || undefined);
+    useExclusionsDataStore().invalidate();
+    invalidateSpendingDataCaches();
+    await loadSpending({ background: true, force: true });
+    showToast(t("Excluded from totals"));
+  } catch (e) {
+    showToast(friendlyError(e));
+  } finally {
+    excludingKey.value = null;
+  }
+}
+
+async function adjustTransaction(tx: Transaction) {
+  if (auth.readOnly) return;
+  const result = await adjustCharge({ transaction: tx, currentReimbursement: tx.reimbursement, note: tx.reimbursement_note });
+  if (!result) return;
+  adjustingKey.value = transactionKey(tx);
+  try {
+    await upsertAdjustment({ transaction: tx, reimbursement: result.reimbursement, note: result.note }, auth.token || undefined);
+    useAdjustmentsDataStore().invalidate();
+    invalidateSpendingDataCaches();
+    await loadSpending({ background: true, force: true });
+    showToast(t("Saved"));
+  } catch (e) {
+    showToast(friendlyError(e));
+  } finally {
+    adjustingKey.value = null;
   }
 }
 
@@ -508,7 +567,7 @@ onMounted(() => {
   void loadSpending();
   void loadToLabel();
   stopSpendingRefresh = onSpendingRefresh(() => {
-    void loadSpending({ force: true });
+    void loadSpending({ force: true, quiet: !!spendingReport.value });
   });
 });
 

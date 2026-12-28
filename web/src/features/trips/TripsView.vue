@@ -10,7 +10,7 @@
         <div class="trips-head">
           <TripAvatar :photo="tripsStore.photos[openTrip.id]" large />
           <div class="trips-head-text">
-            <p class="find-summary-label">{{ openTrip.name }} · {{ datesLabel(openTrip) }}</p>
+            <p class="find-summary-label">{{ openTrip.name }} · {{ tripDatesLabel(openTrip) }}</p>
             <p class="find-summary-total">{{ totalLabel(openSummary) }}</p>
             <p class="find-summary-meta">
               {{ t("{n} {n|charge|charges}", { n: openSummary.count }) }}
@@ -73,7 +73,7 @@
               </span>
               <span class="pd-cat-track"><span :style="{ width: `${barPct(row.summary.total, maxTotal)}%` }" /></span>
               <span class="pd-cat-meta">
-                <span>{{ datesLabel(row.trip) }}</span>
+                <span>{{ tripDatesLabel(row.trip) }}</span>
                 <span>{{ t("{n} {n|charge|charges}", { n: row.summary.count }) }}</span>
               </span>
             </span>
@@ -129,7 +129,7 @@ import { invalidateSpendingDataCaches } from "@/shared/stores/invalidateCaches";
 import { onSpendingRefresh } from "@/features/spending/composables/useSpendingRefresh";
 import { cycleStartForDate, loadCycleDay, withOpenCycleExtraCharges } from "@/features/spending/utils/pace";
 import { referenceDate } from "@/shared/utils/appDate";
-import { formatDate, formatIlsWhole, formatTransactionDate } from "@/shared/utils/format";
+import { formatIlsWhole } from "@/shared/utils/format";
 import { friendlyError } from "@/shared/utils/friendlyError";
 import { showToast } from "@/shared/composables/useToast";
 import { confirm } from "@/shared/composables/useConfirm";
@@ -142,6 +142,7 @@ import { TOURISM } from "@core/spending/tourism";
 import TripAvatar from "./components/TripAvatar.vue";
 import TripPhotoField from "./components/TripPhotoField.vue";
 import { useTripsStore } from "./stores/trips";
+import { tripDatesLabel } from "./utils/tripDates";
 
 const auth = useAuthStore();
 const route = useRoute();
@@ -186,11 +187,6 @@ function barPct(value: number, max: number): number {
 /** "~" while some shekel amounts are still the bank's estimate. */
 function totalLabel(summary: TripSummary): string {
   return `${summary.pending ? "~" : ""}${formatIlsWhole(summary.total)}`;
-}
-
-function datesLabel(trip: Trip): string {
-  if (trip.start === trip.end) return formatTransactionDate(trip.start);
-  return `${formatDate(trip.start)} – ${formatTransactionDate(trip.end)}`;
 }
 
 // ── New / edit trip ──

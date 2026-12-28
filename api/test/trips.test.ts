@@ -10,6 +10,7 @@ import {
   tripSummary,
   tripTransactions,
   tripTxKey,
+  tripsByDistance,
   tripsWithTransaction,
   upsertTrip,
   type Trip,
@@ -136,6 +137,18 @@ test("a charge can sit in two overlapping trips", () => {
   const other: Trip = { ...trip, id: "trip-b", name: "Side trip", start: "2026-03-14", end: "2026-03-15" };
   const second = extraChargeTransaction(extra());
   assert.deepEqual(tripsWithTransaction(second, [trip, other]).map((t) => t.id), ["trip-a", "trip-b"]);
+});
+
+test("the trip closest to a charge's day comes first", () => {
+  const spring: Trip = { ...trip, id: "spring", start: "2026-04-10", end: "2026-04-15" };
+  const summer: Trip = { ...trip, id: "summer", start: "2026-07-01", end: "2026-07-10" };
+  const order = (day: string) => tripsByDistance([trip, spring, summer], day).map((t) => t.id);
+  assert.deepEqual(order("2026-04-12"), ["spring", "trip-a", "summer"]);
+  // A flight bought in March's last days is nearer to the April trip than to the one just over.
+  assert.deepEqual(order("2026-03-30"), ["spring", "trip-a", "summer"]);
+  assert.deepEqual(order("2026-06-20"), ["summer", "spring", "trip-a"]);
+  // Inside two trips at once: the later one, as in the list.
+  assert.deepEqual(tripsByDistance([trip, { ...trip, id: "side", start: "2026-03-14" }], "2026-03-15").map((t) => t.id), ["side", "trip-a"]);
 });
 
 test("normalizeTrip checks what is stored", () => {

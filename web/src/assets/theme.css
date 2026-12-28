@@ -4834,6 +4834,47 @@ button.topup-item {
   height: 34px;
 }
 
+/* A trip in the list a charge is added from. */
+.trip-pick {
+  min-height: 68px;
+  padding: 0.5rem 0.6rem;
+}
+
+.trip-pick + .trip-pick {
+  margin-top: 0.35rem;
+}
+
+.trip-pick-text {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.trip-pick-name {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.trip-pick-dates {
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.trip-pick-state {
+  flex: none;
+  padding: 0.45rem 0.85rem;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
+.trip-pick.cp-row--on .trip-pick-state {
+  background: var(--surface-alt);
+  color: var(--text-muted);
+}
+
 .trips-head {
   display: flex;
   align-items: center;
