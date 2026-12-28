@@ -15,7 +15,7 @@ import { TOURISM, TOURISM_SUBCATEGORIES, tourismSubcategory } from "./tourism.js
  */
 export interface ExtraCharge {
   id: string;
-  /** Short card label, e.g. "XC". Part of `merchant_he` and so of the keys, not of the shown name. */
+  /** Short card label, e.g. "XC", or "CASH" for cash. Part of `merchant_he` and so of the keys, not of the shown name. */
   card: string;
   /** Purchase date, YYYY-MM-DD. */
   date: string;
@@ -51,6 +51,19 @@ export function extraChargeId(tx: { notes?: string | null }): string | null {
 
 export function isExtraChargeTransaction(tx: { notes?: string | null }): boolean {
   return extraChargeId(tx) !== null;
+}
+
+/** Card value for purchases paid in cash. */
+export const CASH_CARD = "CASH";
+
+/** The card of a charge from this store, as it was sent; null for every other charge. */
+export function extraChargeCard(tx: Pick<Transaction, "notes" | "transaction_type_he">): string | null {
+  return isExtraChargeTransaction(tx) ? tx.transaction_type_he.trim() : null;
+}
+
+/** Paid in cash: card "CASH" in any letter case. */
+export function isCashCharge(tx: Pick<Transaction, "notes" | "transaction_type_he">): boolean {
+  return extraChargeCard(tx)?.toUpperCase() === CASH_CARD;
 }
 
 /** Row prefix of a second-card charge: "XC · TRAIN CO". */

@@ -2339,32 +2339,54 @@ body {
   border-top: 1px solid var(--border);
 }
 
-/* Paid with the second card: a soft tint, the only mark of the card, the same blue in every palette. */
+/* Paid with the second card (blue) or in cash (green): a soft tint, the same in every palette. A refund
+   is told by its green amount with a minus, not by the row. */
 .tx-row-mobile .tx-row--second-card {
+  --row-tint: var(--chart-blue);
   width: calc(100% + 1rem);
   margin: 0 -0.5rem;
   padding-inline: 0.6rem;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--chart-blue) 13%, transparent);
+  background: color-mix(in srgb, var(--row-tint) 13%, transparent);
+}
+
+.tx-row-mobile .tx-row--cash {
+  --row-tint: var(--success);
 }
 
 .tx-row-mobile .tx-row--second-card.tx-row--tappable:is(:hover, :active) {
-  background: color-mix(in srgb, var(--chart-blue) 20%, transparent);
+  background: color-mix(in srgb, var(--row-tint) 20%, transparent);
 }
 
-/* Tinted rows in a row read as one block. */
-.tx-row-mobile .tx-row--second-card + .tx-row--second-card {
+/* Neighbours of one colour read as one block; where blue meets green each block keeps its round corners. */
+.tx-row-mobile .tx-row--second-card:not(.tx-row--cash) + .tx-row--second-card:not(.tx-row--cash),
+.tx-row-mobile .tx-row--cash + .tx-row--cash {
   border-top-left-radius: 0;
   border-top-right-radius: 0;
 }
 
-.tx-row-mobile .tx-row--second-card:has(+ .tx-row--second-card) {
+.tx-row-mobile .tx-row--second-card:not(.tx-row--cash):has(+ .tx-row--second-card:not(.tx-row--cash)),
+.tx-row-mobile .tx-row--cash:has(+ .tx-row--cash) {
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
 }
 
-.tx-row-mobile .tx-row:not(.tx-row--second-card) + .tx-row--second-card {
+.tx-row-mobile .tx-row:not(.tx-row--second-card) + .tx-row--second-card,
+.tx-row-mobile .tx-row--cash + .tx-row--second-card:not(.tx-row--cash),
+.tx-row-mobile .tx-row--second-card:not(.tx-row--cash) + .tx-row--cash {
   border-top-color: transparent;
+}
+
+/* A refund's green amount stays readable on the tint, also on the green one. */
+.tx-row-mobile .tx-row--second-card .tx-row-amount--refund {
+  color: color-mix(in srgb, var(--success) 72%, var(--text));
+}
+
+/* What it was paid with ("One Zero", "cash"): the smallest text of the row. */
+.tx-row-mobile .tx-row-card {
+  flex: none;
+  font-size: 0.65rem;
+  white-space: nowrap;
 }
 
 .tx-row-icon {
