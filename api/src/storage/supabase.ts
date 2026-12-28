@@ -20,6 +20,7 @@ import * as local from "./local.js";
 import type { ExtraChargesData } from "../../../core/spending/extraCharges.js";
 import type { ChargeNotesData } from "../../../core/spending/chargeNotes.js";
 import type { TripsData } from "../../../core/spending/trips.js";
+import type { TripPhotosData } from "../../../core/spending/tripPhotos.js";
 
 const SUPABASE_URL = process.env.SUPABASE_URL || "";
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY || "";
@@ -221,6 +222,22 @@ export async function writeTrips(data: TripsData): Promise<void> {
   }
   data.updated_at = new Date().toISOString();
   await writeState("trips", data);
+}
+
+/** Trip photos (app_state id "trip_photos"): apart from the trips, so those stay quick to load. */
+export async function readTripPhotos(): Promise<TripPhotosData> {
+  if (!supabaseConfigured()) return local.readTripPhotos();
+  const data = await readState<TripPhotosData>("trip_photos");
+  return { photos: data?.photos || {}, updated_at: data?.updated_at ?? null };
+}
+
+export async function writeTripPhotos(data: TripPhotosData): Promise<void> {
+  if (!supabaseConfigured()) {
+    await local.writeTripPhotos(data);
+    return;
+  }
+  data.updated_at = new Date().toISOString();
+  await writeState("trip_photos", data);
 }
 
 export async function readLivingBudget(): Promise<LivingBudgetData> {

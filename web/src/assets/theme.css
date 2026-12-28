@@ -4810,6 +4810,112 @@ button.topup-item {
   padding: 0 1rem;
 }
 
+/* A trip's round photo, or the travel icon at the same size. */
+.trip-avatar {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.trip-avatar svg {
+  width: 26px;
+  height: 26px;
+}
+
+.trip-avatar--lg {
+  width: 72px;
+  height: 72px;
+}
+
+.trip-avatar--lg svg {
+  width: 34px;
+  height: 34px;
+}
+
+.trips-head {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.trips-head-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.trip-photo-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.trip-photo-row .trip-avatar {
+  margin-right: 0.4rem;
+}
+
+.trip-photo-btn {
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+}
+
+/* Placing a chosen photo: the circle is what will be seen, the dimmed corners are cut off. */
+.trip-crop {
+  position: relative;
+  width: min(100%, 260px);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--surface-alt);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.trip-crop:active {
+  cursor: grabbing;
+}
+
+.trip-crop img {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+}
+
+.trip-crop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 200px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+.trip-crop-zoom {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 44px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.trip-crop-zoom input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  accent-color: var(--accent);
+}
+
+.trip-photo-hint {
+  margin: 0 0 0.3rem;
+}
+
 .trips-cats {
   margin-bottom: 1.25rem;
 }
