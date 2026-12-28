@@ -86,6 +86,7 @@
                 </span>
               </span>
             </button>
+            <TourismBreakdown v-if="row.category === TOURISM" :rows="tourismRows" />
           </li>
         </ul>
         <TransactionList
@@ -177,6 +178,7 @@ import { addExclusion, fetchReport, upsertAdjustment } from "@/shared/api/client
 import AppLoader from "@/shared/components/AppLoader.vue";
 import BottomSheet from "@/shared/components/BottomSheet.vue";
 import CategoryPicker from "@/shared/components/CategoryPicker.vue";
+import TourismBreakdown from "@/shared/components/TourismBreakdown.vue";
 import TransactionList from "@/shared/components/TransactionList.vue";
 import CategoryIcon from "@/shared/components/CategoryIcon.vue";
 import { referenceDate } from "@/shared/utils/appDate";
@@ -192,6 +194,7 @@ import { formatIls, formatIlsWhole } from "@/shared/utils/format";
 import { effectiveSpend } from "@/shared/utils/transaction";
 import { transactionKey } from "@/shared/utils/transactionKey";
 import type { ExtraCharge } from "@core/spending/extraCharges";
+import { TOURISM, tourismBreakdown } from "@core/spending/tourism";
 import { withOpenCycleExtraCharges } from "@/features/spending/utils/pace";
 import { invalidateSpendingDataCaches } from "@/shared/stores/invalidateCaches";
 import { useAdjustmentsDataStore, useExclusionsDataStore } from "@/shared/stores/viewData";
@@ -393,6 +396,9 @@ const categoryRows = computed(() => {
     .sort((a, b) => b.total - a.total)
     .map((r) => ({ ...r, sharePct: Math.round((r.total / sum) * 100), barPct: Math.max(2, Math.round((r.total / top) * 100)) }));
 });
+
+/** Tourism of the period by subcategory. */
+const tourismRows = computed(() => tourismBreakdown(filteredTransactions.value));
 
 /** Tap a category: its charges for the same period. */
 function openCategoryCharges(category: string) {

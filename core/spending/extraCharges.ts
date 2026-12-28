@@ -1,4 +1,5 @@
 import type { Transaction } from "../types.js";
+import { TOURISM, TOURISM_SUBCATEGORIES, tourismSubcategory } from "./tourism.js";
 
 /**
  * Charges from a second card that has no statement import (e.g. a trip paid with another bank's card).
@@ -8,7 +9,7 @@ import type { Transaction } from "../types.js";
  *
  * - `id` is chosen by whoever adds the charge and is stable: card|date|merchant|amount|currency|n
  *   (n tells apart two real charges with the same shop, day and amount). Sending the same charge
- *   twice updates it instead of adding a copy.
+ *   twice updates it instead of adding a copy. An update may hold only the id and what changes.
  * - A pending charge (status "pending") has an estimated ILS amount; when the bank posts it, the
  *   same id is updated with the real ILS amount and status "posted".
  */
@@ -30,8 +31,8 @@ export interface ExtraCharge {
   charge_ils: number;
   status: "pending" | "posted";
   category_en: string;
-  /** Bundled logo key (web/public/logos/<logo>.png), shown instead of the merchant's mark. */
-  logo?: string;
+  /** Only with category_en "Tourism": one of TOURISM_SUBCATEGORIES. */
+  subcategory_en?: string;
   added_at?: string;
   updated_at?: string;
 }
@@ -81,7 +82,7 @@ export function extraChargeTransaction(charge: ExtraCharge): Transaction {
     original_currency: currency === "ILS" ? null : currency,
     charge_estimated: charge.status === "pending",
   };
-  if (charge.logo) tx.logo_key = charge.logo;
+  if (charge.subcategory_en) tx.subcategory_en = charge.subcategory_en;
   return tx;
 }
 
@@ -155,7 +156,6 @@ export function mergeExtraCharges<T extends Transaction>(
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const CURRENCY_RE = /^[A-Z]{3}$/;
-const LOGO_RE = /^[a-z0-9][a-z0-9.\-]{0,62}$/;
 
 function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
@@ -176,7 +176,8 @@ export function normalizeExtraCharge(raw: unknown): ExtraCharge | string {
   const amount = Number(r.amount);
   const charge_ils = Number(r.charge_ils);
   const status = r.status === "posted" ? "posted" : r.status === "pending" ? "pending" : null;
-  const logo = str(r.logo);
+  const subcategoryRaw = str(r.subcategory_en);
+  const subcategory_en = tourismSubcategory(subcategoryRaw);
   if (!id || id.length > 200) return "Each charge needs an id (at most 200 characters)";
   if (!card || card.length > 20) return `${id}: card label is required (at most 20 characters)`;
   if (!DATE_RE.test(date)) return `${id}: date must be YYYY-MM-DD`;
@@ -186,7 +187,9 @@ export function normalizeExtraCharge(raw: unknown): ExtraCharge | string {
   if (!Number.isFinite(charge_ils) || charge_ils === 0) return `${id}: charge_ils must be a non-zero number`;
   if (!status) return `${id}: status must be "pending" or "posted"`;
   if (!category_en) return `${id}: category_en is required`;
-  if (logo && !LOGO_RE.test(logo)) return `${id}: logo must be a bundled logo key`;
+  if (r.subcategory_en != null && typeof r.subcategory_en !== "string") return `${id}: subcategory_en must be text`;
+  if (subcategoryRaw && !subcategory_en) return `${id}: subcategory_en must be one of: ${TOURISM_SUBCATEGORIES.join(", ")}`;
+  if (subcategory_en && category_en !== TOURISM) return `${id}: subcategory_en goes only with category_en "${TOURISM}"`;
   const out: ExtraCharge = {
     id,
     card,
@@ -199,10 +202,35 @@ export function normalizeExtraCharge(raw: unknown): ExtraCharge | string {
     status,
     category_en,
   };
-  if (logo) out.logo = logo;
+  if (subcategory_en) out.subcategory_en = subcategory_en;
   if (typeof r.added_at === "string") out.added_at = r.added_at;
   if (typeof r.updated_at === "string") out.updated_at = r.updated_at;
   return out;
+}
+
+/**
+ * A charge read back from the store. A subcategory that is no longer on the list is dropped, never the
+ * charge itself: losing it would change the totals.
+ */
+export function storedExtraCharge(raw: unknown): ExtraCharge | null {
+  const charge = normalizeExtraCharge(raw);
+  if (typeof charge !== "string") return charge;
+  if (!raw || typeof raw !== "object") return null;
+  const plain = normalizeExtraCharge({ ...raw, subcategory_en: undefined });
+  return typeof plain === "string" ? null : plain;
+}
+
+/**
+ * One charge from a request, completed from the stored one with the same id: a field that is left out
+ * keeps its stored value, so an update can be just { id, subcategory_en }, and a charge that posts
+ * keeps its subcategory. An empty subcategory_en removes it.
+ */
+export function completeExtraCharge(raw: unknown, stored: ExtraCharge | undefined): ExtraCharge | string {
+  if (!stored || !raw || typeof raw !== "object") return normalizeExtraCharge(raw);
+  const merged: Record<string, unknown> = { ...stored, ...raw };
+  // Moved to another category: the old subcategory does not go along.
+  if (!("subcategory_en" in raw) && merged.category_en !== TOURISM) delete merged.subcategory_en;
+  return normalizeExtraCharge(merged);
 }
 
 /** Insert or update by id. Returns the new list and how many were added vs updated. */

@@ -7,7 +7,7 @@
       :aria-expanded="open"
       @click="emit('toggle')"
     >
-      <CategoryIcon v-if="icon" :category="icon" />
+      <CategoryIcon v-if="icon" :category="icon" :tourism="tourism" />
       <span class="cat-row-text">
       <span class="cat-row-line">
         <span class="cat-row-name">{{ catName(name) }}</span>
@@ -58,6 +58,8 @@ const props = withDefaults(
     color?: string;
     /** Category whose icon to show. */
     icon?: string;
+    /** Travel subcategory whose icon to show instead. */
+    tourism?: string | null;
     count?: number;
     open: boolean;
     nested?: boolean;

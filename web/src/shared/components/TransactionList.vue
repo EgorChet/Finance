@@ -30,11 +30,11 @@
           :key="row.key"
           :type="hasActions ? 'button' : undefined"
           class="tx-row"
-          :class="{ 'tx-row--tappable': hasActions, 'tx-row--busy': actingKey === row.key }"
+          :class="{ 'tx-row--tappable': hasActions, 'tx-row--busy': actingKey === row.key, 'tx-row--trip': row.secondCardTrip }"
           :aria-label="hasActions ? `${row.merchant}, ${formatChargeAmount(row.tx)}: ${t('actions')}` : undefined"
           @click="hasActions && openSheet(row)"
         >
-          <MerchantIcon :merchant-he="row.tx.merchant_he" :merchant-en="row.tx.merchant_en" :logo-key="row.tx.logo_key" :category="row.category" />
+          <MerchantIcon :merchant-he="row.tx.merchant_he" :merchant-en="row.tx.merchant_en" :category="row.category" :category-only="row.secondCard" :tourism="row.tourism" />
           <span class="tx-row-body">
             <span class="tx-row-merchant">{{ row.merchant }}</span>
             <span class="tx-row-amount" :class="{ 'tx-row-amount--refund': row.tx.charge_amount < 0 }">
@@ -74,7 +74,7 @@
                 <span v-if="sheetRow.amountParts.secondary" class="tx-amount-secondary">{{ sheetRow.amountParts.secondary }}</span>
               </div>
               <div class="tx-sheet-meta">
-                {{ sheetRow.dateLabel }}<span v-if="sheetRow.category"> · {{ catName(sheetRow.category) }}</span>
+                {{ sheetRow.dateLabel }}<span v-if="sheetRow.category"> · {{ catName(sheetRow.category) }}</span><span v-if="sheetRow.tourism"> · {{ tourismName(sheetRow.tourism) }}</span>
               </div>
               <div v-if="sheetRow.reimbursementLabel" class="tx-sheet-note">{{ sheetRow.reimbursementLabel }}</div>
               <div v-if="sheetRow.note" class="tx-sheet-usernote">{{ sheetRow.note }}</div>
@@ -283,7 +283,7 @@
 </template>
 
 <script setup lang="ts">
-import { catName, dateTag, t, t as i18n } from "@/shared/i18n";
+import { catName, dateTag, t, t as i18n, tourismName } from "@/shared/i18n";
 import { computed, onMounted, ref, watch } from "vue";
 import type { Transaction } from "@/shared/types";
 import { chargeAmountParts, formatChargeAmount, formatIls, formatIlsWhole, formatTransactionDate } from "@/shared/utils/format";
@@ -304,6 +304,8 @@ import { addExclusion, fetchRegularCharges, removeAdjustment, removeExclusion, s
 import { customRuleKey, type RegularChargeOverrides } from "@core/spending/regularCharges";
 import { useAuthStore } from "@/shared/stores/auth";
 import { useTripsStore } from "@/features/trips/stores/trips";
+import { isExtraChargeTransaction } from "@core/spending/extraCharges";
+import { TOURISM, txTourismSubcategory } from "@core/spending/tourism";
 import { inTrip, setTripMembership, tripsWithTransaction, type Trip } from "@core/spending/trips";
 import { useAdjustmentsDataStore, useExclusionsDataStore } from "@/shared/stores/viewData";
 import { invalidateAllDataCaches, invalidateSpendingDataCaches } from "@/shared/stores/invalidateCaches";
@@ -429,6 +431,10 @@ const visibleRows = computed(() => {
     dateLabel: formatChargeDate(t),
     merchant: merchantDisplayName(t),
     category: t.category_en || "Uncategorized",
+    tourism: txTourismSubcategory(t),
+    secondCard: isExtraChargeTransaction(t),
+    // Travel paid with the second card: a tinted row.
+    secondCardTrip: isExtraChargeTransaction(t) && t.category_en === TOURISM,
     metaLabel: rowMeta(t),
     amount: t.effective_amount ?? t.charge_amount,
     amountParts: chargeAmountParts(t),
@@ -486,6 +492,8 @@ function rowMeta(t: Transaction): string {
   const parts: string[] = [];
   if (sortKey.value !== "date") parts.push(formatTransactionDate(t.date));
   if (props.showCategory) parts.push(catName(t.category_en || "Uncategorized"));
+  const tourism = txTourismSubcategory(t);
+  if (tourism) parts.push(tourismName(tourism));
   // Entered by hand under Budget (Cibus, car loan, one-off charges): not from the card statement.
   if (t.notes?.startsWith("fixed_charge:")) {
     parts.push(i18n("added by you · not on the card"));

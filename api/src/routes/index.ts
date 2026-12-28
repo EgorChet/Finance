@@ -378,6 +378,10 @@ router.post("/extra-charges", async (req, res) => {
     return;
   }
   const result = await saveExtraCharges(parsed);
+  if (typeof result === "string") {
+    res.status(400).json({ error: result });
+    return;
+  }
   res.json({ saved: true, added: result.added, updated: result.updated, unchanged: result.unchanged, charges: result.charges });
 });
 

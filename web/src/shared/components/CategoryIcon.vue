@@ -21,9 +21,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { CATEGORY_GLYPHS } from "@/shared/utils/categoryGlyphs";
+import { TOURISM_GLYPHS } from "@/shared/utils/tourismGlyphs";
 
 /** Round category icon: a line icon in the category's colour on a soft tint of it. */
-const props = withDefaults(defineProps<{ category: string; size?: "md" | "sm" }>(), { size: "md" });
+const props = withDefaults(defineProps<{ category: string; /** A travel subcategory: its icon instead of the category's. */ tourism?: string | null; size?: "md" | "sm" }>(), { tourism: null, size: "md" });
 
-const glyph = computed(() => CATEGORY_GLYPHS[props.category] ?? CATEGORY_GLYPHS.Other);
+const glyph = computed(() => (props.tourism && TOURISM_GLYPHS[props.tourism]) || (CATEGORY_GLYPHS[props.category] ?? CATEGORY_GLYPHS.Other));
 </script>

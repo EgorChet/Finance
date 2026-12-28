@@ -7,7 +7,7 @@
 import { ref } from "vue";
 import { setDisplayLocale, type DisplayLocale } from "@core/utils/displayLocale";
 import { RU, RU_PATTERNS } from "./ru";
-import { RU_CATEGORIES } from "./categoriesRu";
+import { RU_CATEGORIES, RU_TOURISM } from "./categoriesRu";
 
 export type Locale = DisplayLocale;
 const STORAGE_KEY = "finance_locale";
@@ -101,6 +101,17 @@ export function catName(category: string | null | undefined): string {
   const other = category.match(/^Other \((\d+) categories\)$/);
   if (other) return t("Other ({n} {n|category|categories})", { n: Number(other[1]) });
   return category;
+}
+
+/** A travel subcategory's name; null stands for Tourism charges without one. */
+export function tourismName(sub: string | null): string {
+  if (!sub) return t("No subcategory");
+  return locale.value === "ru" ? (RU_TOURISM[sub] ?? sub) : sub;
+}
+
+/** A kind inside its group; the group's own name there means its charges without a kind. */
+export function tourismKindName(kind: string, group: string | null): string {
+  return kind === group ? t("not specified") : tourismName(kind);
 }
 
 /** BCP-47 tag for dates and the like. */

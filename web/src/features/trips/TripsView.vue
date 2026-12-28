@@ -16,19 +16,22 @@
         <button v-if="canEdit" type="button" class="btn btn-edit trips-edit" @click="editTrip(openTrip)">{{ t("Edit trip") }}</button>
       </section>
 
-      <ul v-if="openSummary.categories.length > 1" class="pd-cats find-cats trips-cats">
-        <li v-for="row in openSummary.categories" :key="row.category" class="pd-cat">
-          <CategoryIcon :category="row.category" />
-          <span class="pd-cat-body">
-            <span class="pd-cat-top">
-              <span class="pd-cat-name">{{ catName(row.category) }}</span>
-              <b>{{ formatIlsWhole(row.total) }}</b>
+      <ul v-if="openSummary.categories.length > 1 || openSummary.tourism.length" class="pd-cats find-cats trips-cats">
+        <li v-for="row in openSummary.categories" :key="row.category">
+          <div class="pd-cat">
+            <CategoryIcon :category="row.category" />
+            <span class="pd-cat-body">
+              <span class="pd-cat-top">
+                <span class="pd-cat-name">{{ catName(row.category) }}</span>
+                <b>{{ formatIlsWhole(row.total) }}</b>
+              </span>
+              <span class="pd-cat-track"><span :style="{ width: `${barPct(row.total, openSummary.categories[0]?.total ?? 0)}%` }" /></span>
+              <span class="pd-cat-meta">
+                <span>{{ t("{n} {n|charge|charges}", { n: row.count }) }}</span>
+              </span>
             </span>
-            <span class="pd-cat-track"><span :style="{ width: `${barPct(row.total, openSummary.categories[0]?.total ?? 0)}%` }" /></span>
-            <span class="pd-cat-meta">
-              <span>{{ t("{n} {n|charge|charges}", { n: row.count }) }}</span>
-            </span>
-          </span>
+          </div>
+          <TourismBreakdown v-if="row.category === TOURISM" :rows="openSummary.tourism" />
         </li>
       </ul>
 
@@ -110,6 +113,7 @@ import { catName, t } from "@/shared/i18n";
 import AppLoader from "@/shared/components/AppLoader.vue";
 import CategoryIcon from "@/shared/components/CategoryIcon.vue";
 import SheetEditor from "@/shared/components/SheetEditor.vue";
+import TourismBreakdown from "@/shared/components/TourismBreakdown.vue";
 import TransactionList from "@/shared/components/TransactionList.vue";
 import { useAuthStore } from "@/shared/stores/auth";
 import { useHomeDataStore } from "@/features/home/stores/homeData";
@@ -128,6 +132,7 @@ import { upsertAdjustment } from "@/shared/api/client";
 import { transactionKey } from "@/shared/utils/transactionKey";
 import type { Transaction } from "@/shared/types";
 import { newTripId, normalizeTrip, tripSummary, tripTransactions, type Trip, type TripSummary } from "@core/spending/trips";
+import { TOURISM } from "@core/spending/tourism";
 import { useTripsStore } from "./stores/trips";
 
 const auth = useAuthStore();
