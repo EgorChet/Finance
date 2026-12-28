@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   completeExtraCharge,
+  extraChargeCard,
   extraChargeTransaction,
+  isCashCharge,
   mergeExtraCharges,
   normalizeExtraCharge,
   storedExtraCharge,
@@ -261,4 +263,16 @@ test("the card in brackets goes from second-card names only; keys keep the card"
   assert.equal(withoutCardTag("Airline (eSIM)", "XC · AIRLINE"), "Airline (eSIM)");
   assert.equal(withoutCardTag("Train Co (XC)", "TRAIN CO"), "Train Co (XC)");
   assert.equal(withoutCardTag("(XC)", "XC · TRAIN CO"), "(XC)");
+});
+
+test("cash: card CASH in any letter case; cards and statement rows are not cash", () => {
+  const cash = extraChargeTransaction(charge({ id: "CASH|2026-03-14|CAFE|10|EUR|1", card: "CASH", merchant: "CAFE", name_en: "Cafe", status: "posted" }));
+  assert.equal(isCashCharge(cash), true);
+  assert.equal(cash.merchant_he, "CASH · CAFE");
+  assert.equal(cash.display_name, "Cafe");
+  assert.equal(isCashCharge(extraChargeTransaction(charge({ card: "Cash" }))), true);
+  assert.equal(isCashCharge(extraChargeTransaction(charge())), false);
+  assert.equal(extraChargeCard(extraChargeTransaction(charge())), "XC");
+  assert.equal(extraChargeCard(stmt("2026-03-14", "CASH", 10)), null);
+  assert.equal(isCashCharge(stmt("2026-03-14", "CASH", 10, { transaction_type_he: "CASH" })), false);
 });

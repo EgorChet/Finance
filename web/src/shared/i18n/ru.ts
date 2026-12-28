@@ -851,6 +851,7 @@ export const RU: Record<string, string> = {
   "Other": "Другое",
   "No subcategory": "Без подкатегории",
   "not specified": "без уточнения",
+  "cash": "наличные",
   "Changed to {name}": "Изменено: {name}",
   "Undo": "Отменить",
   "Add a note": "Добавить заметку",

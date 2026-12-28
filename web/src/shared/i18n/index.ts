@@ -6,6 +6,7 @@
  */
 import { ref } from "vue";
 import { setDisplayLocale, type DisplayLocale } from "@core/utils/displayLocale";
+import { CASH_CARD } from "@core/spending/extraCharges";
 import { RU, RU_PATTERNS } from "./ru";
 import { RU_CATEGORIES, RU_TOURISM } from "./categoriesRu";
 
@@ -101,6 +102,15 @@ export function catName(category: string | null | undefined): string {
   const other = category.match(/^Other \((\d+) categories\)$/);
   if (other) return t("Other ({n} {n|category|categories})", { n: Number(other[1]) });
   return category;
+}
+
+/** Names of the cards whose charges are sent one by one; another card shows its own short label. */
+const CARD_NAMES: Record<string, string> = { OZ: "One Zero" };
+
+/** What a charge from the second-card store was paid with: the card's name, or "cash". */
+export function cardName(card: string): string {
+  const key = card.trim().toUpperCase();
+  return key === CASH_CARD ? t("cash") : (CARD_NAMES[key] ?? card);
 }
 
 /** A travel subcategory's name; null stands for Tourism charges without one. */
