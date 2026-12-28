@@ -16,7 +16,7 @@ import { sortTrips, type Trip } from "@core/spending/trips";
  */
 export const useTripsStore = defineStore("trips", () => {
   const trips = ref<Trip[]>([]);
-  /** Trip id → photo. Loaded by the Trips screen only. */
+  /** Trip id → photo. Loaded apart from the trips: they are much bigger. */
   const photos = ref<Record<string, string>>({});
   const loaded = ref(false);
   let loadedFor = "";

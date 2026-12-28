@@ -7,6 +7,7 @@ import {
   normalizeTrip,
   setTripMembership,
   sortTrips,
+  tripBreakdown,
   tripSummary,
   tripTransactions,
   tripTxKey,
@@ -108,7 +109,7 @@ test("a second-card charge keeps its hand edit when it posts with a new amount",
   assert.equal(inTrip(posted, t), false);
 });
 
-test("summary: total after splits, pending count, categories biggest first", () => {
+test("summary: total after splits, pending count", () => {
   const list = [
     extraChargeTransaction(extra()),
     extraChargeTransaction(extra({ id: "XC|2026-03-14|TRAIN CO|10|EUR|2" })),
@@ -121,7 +122,7 @@ test("summary: total after splits, pending count, categories biggest first", () 
   assert.equal(s.total, 40 + 40 + 600 + 100);
   assert.equal(s.pending, 2);
   assert.deepEqual(
-    s.categories.map((c) => [c.category, c.total, c.count]),
+    tripBreakdown(tripTransactions(trip, list)).map((c) => [c.category, c.total, c.count]),
     [
       ["Tourism", 680, 3],
       ["Eating out", 100, 1],
@@ -131,6 +132,46 @@ test("summary: total after splits, pending count, categories biggest first", () 
     tripTransactions(trip, list).map((t) => t.merchant_he),
     ["XC · TRAIN CO", "XC · TRAIN CO", "HOTEL", "DINNER"],
   );
+});
+
+test("breakdown: travel groups stand beside the other categories, and every charge is in one row", () => {
+  const travel = (merchant: string, ils: number, subcategory_en?: string) => tx("2026-03-13", merchant, ils, { category_en: "Tourism", subcategory_en });
+  const list = [
+    travel("CAFE 1", 10, "Coffee"),
+    travel("CAFE 2", 15.5, "Coffee"),
+    travel("DINNER", 200, "Restaurant"),
+    travel("SNACK", 20, "Food"),
+    travel("TRAIN", 90, "Trains"),
+    travel("HOTEL", 150, "Accommodation"),
+    travel("NOT SORTED", 999),
+    tx("2026-03-13", "PARKING", 30, { category_en: "Transport", original_currency: "EUR" }),
+    tx("2026-03-13", "SOUVENIR", 40, { category_en: "Home & Furniture", original_currency: "EUR" }),
+  ];
+  const rows = tripBreakdown(list);
+  assert.deepEqual(
+    rows.map((r) => [r.key, r.total, r.count, r.kinds.map((k) => [k.kind, k.total, k.count])]),
+    [
+      ["travel:Food", 245.5, 4, [["Restaurant", 200, 1], ["Coffee", 25.5, 2], ["Food", 20, 1]]],
+      ["travel:Accommodation", 150, 1, []],
+      ["travel:Transport", 120, 2, [["Trains", 90, 1], ["Transport", 30, 1]]],
+      ["category:Home & Living", 40, 1, []],
+      // Not sorted yet: last, however big.
+      ["category:Tourism", 999, 1, []],
+    ],
+  );
+  assert.equal(rows.flatMap((r) => r.transactions).length, list.length);
+  assert.equal(new Set(rows.flatMap((r) => r.transactions)).size, list.length);
+  for (const row of rows) {
+    if (row.kinds.length) assert.equal(row.kinds.flatMap((k) => k.transactions).length, row.count);
+  }
+});
+
+test("breakdown: one kind only needs no second level, and Tourism without subcategories is one row", () => {
+  const trains = [1, 2].map((n) => tx("2026-03-13", `TRAIN ${n}`, 50, { category_en: "Tourism", subcategory_en: "Trains" }));
+  assert.deepEqual(tripBreakdown(trains).map((r) => [r.key, r.kinds.length]), [["travel:Transport", 0]]);
+  const plain = [tx("2026-03-13", "A", 5, { category_en: "Eating out" }), tx("2026-03-13", "B", 9, { category_en: "Tourism" })];
+  assert.deepEqual(tripBreakdown(plain).map((r) => r.key), ["category:Tourism", "category:Eating out"]);
+  assert.deepEqual(tripBreakdown([]), []);
 });
 
 test("a charge can sit in two overlapping trips", () => {

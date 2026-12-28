@@ -1,5 +1,5 @@
 /**
- * A trip's photo: a small square JPEG the browser cut and re-encoded, so nothing of the original file
+ * A trip's photo: a JPEG the browser cut and re-encoded, so nothing of the original file
  * (place, time, camera) comes along. Kept in its own store (app_state "trip_photos") and read apart from
  * the trips: the trip list stays light, and saving a trip can never erase its photo.
  */
@@ -9,10 +9,12 @@ export interface TripPhotosData {
   updated_at?: string | null;
 }
 
-/** Side of the stored square, px (the largest place it is shown is 72pt on a 3x phone). */
-export const TRIP_PHOTO_SIDE = 320;
-/** Longest data URL kept: about 60 KB of JPEG. A usual one is 25–40 thousand characters. */
-export const TRIP_PHOTO_MAX_CHARS = 80_000;
+/** Shape of the kept picture, width to height: the trip's card in the list. Its middle is the circle inside a trip. */
+export const TRIP_PHOTO_ASPECT = 4 / 3;
+/** Width of the kept picture, px: the card is about 408pt wide on a 3x phone. */
+export const TRIP_PHOTO_WIDTH = 1080;
+/** Longest data URL kept: about 225 KB of JPEG. All photos come in one answer, so one may not grow without limit. */
+export const TRIP_PHOTO_MAX_CHARS = 300_000;
 
 const JPEG_RE = /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/;
 

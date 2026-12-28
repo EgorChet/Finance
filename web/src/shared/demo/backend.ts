@@ -9,6 +9,7 @@ import { billingCycleLabel, roundMoney } from "@core/utils/format";
 import { effectiveSpend } from "@core/utils/transaction";
 import { defaultPaceSettings, type PaceSettings } from "@core/spending/paceSettings";
 import type { RegularChargeOverrides } from "@core/spending/regularCharges";
+import { isExtraChargeTransaction } from "@core/spending/extraCharges";
 import { normalizeTrip, upsertTrip, type Trip } from "@core/spending/trips";
 import { isTripPhoto, withTripPhoto } from "@core/spending/tripPhotos";
 import type { ConfiguredCharge } from "@/features/household/utils/fixedCharges";
@@ -25,6 +26,7 @@ import {
   demoFixedCharges,
   demoLivingBudget,
   demoStarterEdits,
+  demoTrips,
   iso,
   type DemoStatement,
 } from "./seed";
@@ -76,7 +78,7 @@ function initialState(): DemoState {
     reviewed: [],
     deleted_months: [],
     settings: { ...defaultPaceSettings(), cycle_day: DEMO_CYCLE_DAY },
-    trips: [],
+    trips: demoTrips(day),
     trip_photos: {},
   };
   if (starter.transfer) {
@@ -261,6 +263,8 @@ function reviewQueue(s: DemoState, q: URLSearchParams) {
   const seen = new Set<string>();
   const queue = [];
   for (const t of [...all].sort((a, b) => b.date.localeCompare(a.date))) {
+    // Second-card and cash charges come with their name.
+    if (isExtraChargeTransaction(t)) continue;
     const labeled = !!s.rules[t.merchant_he];
     const reviewed = s.reviewed.includes(t.merchant_he);
     if (labeled && !includeLabeled) continue;

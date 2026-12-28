@@ -29,7 +29,7 @@ import { t } from "@/shared/i18n";
 import type { Transaction } from "@/shared/types";
 import { inTrip, tripsByDistance, type Trip } from "@core/spending/trips";
 import { useTripsStore } from "../stores/trips";
-import { tripDatesLabel } from "../utils/tripDates";
+import { tripDatesLabel } from "../utils/tripLabels";
 import TripAvatar from "./TripAvatar.vue";
 
 const props = defineProps<{ transaction: Transaction; /** The trip being saved right now. */ savingId?: string }>();

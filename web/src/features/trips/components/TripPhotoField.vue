@@ -1,5 +1,5 @@
 <template>
-  <!-- A trip's photo in its form: choose, place it in the circle, change or remove. Saved with the form. -->
+  <!-- A trip's photo in its form: choose, place it in the card's frame, change or remove. Saved with the form. -->
   <div class="sheet-field" role="group" :aria-label="t('Photo')">
     <span class="sheet-field__label">{{ t("Photo") }}</span>
 
@@ -22,7 +22,7 @@
         <span>{{ t("Zoom") }}</span>
         <input type="range" min="1" :max="MAX_PHOTO_ZOOM" step="0.01" :value="crop?.zoom ?? 1" :disabled="!crop" @input="onZoom" />
       </label>
-      <p class="sheet-field__hint trip-photo-hint">{{ t("Drag the photo, zoom with two fingers or the slider.") }}</p>
+      <p class="sheet-field__hint trip-photo-hint">{{ t("Drag the photo, zoom with two fingers or the slider. The frame is the trip's card, the circle is the picture inside the trip.") }}</p>
     </template>
 
     <div class="trip-photo-row">
@@ -41,7 +41,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from "vue";
 import { t } from "@/shared/i18n";
-import { TRIP_PHOTO_MAX_CHARS, TRIP_PHOTO_SIDE } from "@core/spending/tripPhotos";
+import { TRIP_PHOTO_ASPECT, TRIP_PHOTO_MAX_CHARS, TRIP_PHOTO_WIDTH } from "@core/spending/tripPhotos";
 import { MAX_PHOTO_ZOOM, centreCrop, cropRect, panCrop, zoomCrop, type PhotoCrop, type PhotoSize } from "@core/utils/photoCrop";
 import TripAvatar from "./TripAvatar.vue";
 
@@ -60,9 +60,14 @@ const crop = ref<PhotoCrop | null>(null);
 
 const imageStyle = computed(() => {
   if (!size.value || !crop.value) return { visibility: "hidden" as const };
-  const { left, top, side } = cropRect(size.value, crop.value);
-  const pct = (px: number) => `${(px / side) * 100}%`;
-  return { width: pct(size.value.width), height: pct(size.value.height), left: pct(-left), top: pct(-top) };
+  const { left, top, width, height } = cropRect(size.value, crop.value);
+  const pct = (px: number, frame: number) => `${(px / frame) * 100}%`;
+  return {
+    width: pct(size.value.width, width),
+    height: pct(size.value.height, height),
+    left: pct(-left, width),
+    top: pct(-top, height),
+  };
 });
 
 function clearSource() {
@@ -88,7 +93,7 @@ function onLoad() {
   const img = image.value;
   if (!img?.naturalWidth || !img.naturalHeight) return onError();
   size.value = { width: img.naturalWidth, height: img.naturalHeight };
-  crop.value = centreCrop(size.value);
+  crop.value = centreCrop(size.value, TRIP_PHOTO_ASPECT);
 }
 
 function onError() {
@@ -148,19 +153,21 @@ function onZoom(e: Event) {
   if (size.value && crop.value) crop.value = zoomCrop(size.value, crop.value, Number((e.target as HTMLInputElement).value));
 }
 
-/** The circle's square as a small new JPEG: only pixels go in, none of the file's details (place, time, camera). */
+/** What is in the frame as a new JPEG: only pixels go in, none of the file's details (place, time, camera). */
 function render(): string {
   const img = image.value;
   if (!img || !size.value || !crop.value) throw new Error("This photo can't be opened. Try another one.");
-  const { left, top, side } = cropRect(size.value, crop.value);
+  const { left, top, width, height } = cropRect(size.value, crop.value);
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = TRIP_PHOTO_SIDE;
+  // A small photo is not blown up: the screen does that just as well.
+  canvas.width = Math.min(TRIP_PHOTO_WIDTH, Math.round(width));
+  canvas.height = Math.round(canvas.width / TRIP_PHOTO_ASPECT);
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = "white";
-  ctx.fillRect(0, 0, TRIP_PHOTO_SIDE, TRIP_PHOTO_SIDE);
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(img, left, top, side, side, 0, 0, TRIP_PHOTO_SIDE, TRIP_PHOTO_SIDE);
-  for (const quality of [0.85, 0.7, 0.5]) {
+  ctx.drawImage(img, left, top, width, height, 0, 0, canvas.width, canvas.height);
+  for (const quality of [0.82, 0.7, 0.55, 0.4]) {
     const photo = canvas.toDataURL("image/jpeg", quality);
     if (photo.length <= TRIP_PHOTO_MAX_CHARS) return photo;
   }
